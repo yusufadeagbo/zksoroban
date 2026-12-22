@@ -151,6 +151,25 @@ function commandFormatVk(args: string[]): string[] {
   ];
 }
 
+/**
+ * Run one CLI command with its arguments and return the text to print.
+ *
+ * `argv` is the argument list without `node` and the script path — e.g.
+ * `["prove", "--secret", "12345"]`. Commands: `prove`, `verify`,
+ * `inspect`, `estimate-fee`, `format-vk`. An unknown command returns the
+ * usage text.
+ *
+ * `runCli` never writes to stdout itself and only reads the files a command's
+ * flags name, which is what makes it testable without a subprocess. Throws
+ * {@link SorobanZkError} with code `INVALID_PROOF_FORMAT` for a missing
+ * required flag.
+ *
+ * @example
+ * ```ts
+ * const output = runCli(["prove", "--secret", "12345"]);
+ * console.log(output);
+ * ```
+ */
 export function runCli(argv: string[]): string {
   const [command, ...args] = argv;
 

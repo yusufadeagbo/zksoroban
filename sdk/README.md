@@ -6,6 +6,10 @@ verification against `contracts/verifier`/`contracts/registry`. See the
 [docs/architecture.md](../docs/architecture.md) for how this fits together
 with the contracts and circuits.
 
+The full API reference — every exported function, type, and error, with
+signatures, parameters, return values, errors, and examples — is
+[docs/api-reference.md](../docs/api-reference.md).
+
 ## Testing
 
 ```sh

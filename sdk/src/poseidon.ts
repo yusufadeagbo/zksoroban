@@ -91,6 +91,25 @@ function normalizeInput(value: bigint): bigint {
   return mod(value);
 }
 
+/**
+ * Compute the Poseidon hash of 1 to 16 field elements over the BN254 scalar
+ * field — the same hash the `poseidon_preimage` circuit's `commitment`
+ * output and Stellar's native Poseidon host function produce.
+ *
+ * Inputs are reduced modulo the BN254 scalar field, so a negative `bigint`
+ * or one larger than the field is accepted and normalized. Constants come
+ * from `circomlibjs` and are parsed once, then cached for the process.
+ *
+ * Throws {@link SorobanZkError} with code `INVALID_PUBLIC_INPUT` when
+ * `inputs` is not an array, is empty, has more than 16 elements, or holds a
+ * non-`bigint` value.
+ *
+ * @example
+ * ```ts
+ * const commitment = poseidon([12345n]);
+ * console.log(commitment.toString());
+ * ```
+ */
 export function poseidon(inputs: bigint[]): bigint {
   if (!Array.isArray(inputs)) {
     throw new SorobanZkError(

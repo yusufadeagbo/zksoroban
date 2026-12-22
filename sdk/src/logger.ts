@@ -86,8 +86,29 @@ function createLoggerInstance(level: LogLevel, handler?: LogHandler): Logger {
   };
 }
 
+/**
+ * Create a {@link Logger} that drops entries below `level` and sends the rest
+ * to `handler`.
+ *
+ * Levels run from `DEBUG` (everything) to `ERROR` (errors only). Without a
+ * `handler`, entries go to `console.log` as
+ * `[timestamp] [LEVEL] [component] message`. Every RPC-touching SDK function
+ * accepts a `logger` option of type {@link LogHandler}; by default it uses
+ * {@link defaultLogger}, which is `WARN`.
+ *
+ * @example
+ * ```ts
+ * const logger = createLogger("DEBUG", (entry) => myLogSink.write(entry));
+ * await verifyOnChain({ network: TESTNET, keypair, bundle, logger });
+ * ```
+ */
 export function createLogger(level: LogLevel = DEFAULT_LEVEL, handler?: LogHandler): Logger {
   return createLoggerInstance(level, handler);
 }
 
+/**
+ * The logger every SDK function uses when no `logger` option is given: `WARN`
+ * level, `console` output. Set its level once at startup with
+ * `defaultLogger.setLevel("DEBUG")` to see everything the SDK does.
+ */
 export const defaultLogger = createLogger();

@@ -82,6 +82,25 @@ function readFieldElement(bytes: Buffer, offset: number): string {
   return BigInt(`0x${bytes.subarray(offset, offset + FIELD_ELEMENT_BYTES).toString("hex")}`).toString();
 }
 
+/**
+ * Encode a full snarkjs Groth16 proof plus its public signals into the
+ * versioned binary format described above.
+ *
+ * Every field element is kept, including the projective `z` components, so
+ * {@link deserializeProof} round-trips exactly. Fixed overhead is 390 bytes
+ * plus 32 bytes per public signal.
+ *
+ * Throws {@link ZkInputError} (via {@link validateProofInput}) for malformed
+ * input, and {@link SorobanZkError} with code `INVALID_PROOF_FORMAT` when the
+ * proof is missing its `pi_a[2]`/`pi_b[2]`/`pi_c[2]` components or a value is
+ * not a field element.
+ *
+ * @example
+ * ```ts
+ * const bytes = serializeProof(proof, publicSignals);
+ * await db.save(id, bytes);
+ * ```
+ */
 export function serializeProof(proof: SnarkjsProof, publicSignals: string[]): Uint8Array {
   validateProofInput(proof, publicSignals);
 
@@ -118,6 +137,20 @@ export function serializeProof(proof: SnarkjsProof, publicSignals: string[]): Ui
   ]);
 }
 
+/**
+ * Decode a buffer produced by {@link serializeProof} back into the original
+ * proof and public signals.
+ *
+ * Throws {@link SorobanZkError} with code `SERIALIZED_PROOF_VERSION_MISMATCH`
+ * when the 2-byte version prefix is not `SERIALIZED_PROOF_FORMAT_VERSION`, and
+ * code `CORRUPTED_SERIALIZED_PROOF` when the buffer is too short to hold a
+ * header or its length does not match the public-signal count it declares.
+ *
+ * @example
+ * ```ts
+ * const { proof, publicSignals } = deserializeProof(await db.load(id));
+ * ```
+ */
 export function deserializeProof(bytes: Uint8Array): { proof: SnarkjsProof; publicSignals: string[] } {
   const buf = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 

@@ -11,6 +11,29 @@ interface SnarkjsModule {
   };
 }
 
+/**
+ * Verify a Groth16 proof locally with snarkjs — no RPC endpoint, transaction,
+ * or network access, so this works offline and in a browser bundle.
+ *
+ * This checks the same equation the contract checks, but it is not proof
+ * that the contract accepted the proof: a `true` here means the proof is
+ * valid for `verificationKey`, nothing about caller auth, rate limits, or
+ * expiry. Use {@link verifyOnChain} or {@link verifyViaRegistry} when the
+ * on-chain answer is what matters.
+ *
+ * snarkjs is loaded with a lazy dynamic `import()` so bundlers can drop this
+ * module from code paths that never call it.
+ *
+ * Throws {@link SorobanZkError} with code `INVALID_PROOF_FORMAT` for a proof
+ * or verifying key that is not Groth16, or `INVALID_PUBLIC_INPUT` when
+ * `publicSignals` is not an array.
+ *
+ * @example
+ * ```ts
+ * const vk = JSON.parse(fs.readFileSync("circuit/verification_key.json", "utf8"));
+ * const ok = await verifyOffChain(proof, publicSignals, vk);
+ * ```
+ */
 export async function verifyOffChain(
   proof: SnarkjsProof,
   publicSignals: string[],

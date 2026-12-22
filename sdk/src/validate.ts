@@ -58,6 +58,21 @@ function assertProofFieldElement(value: unknown, field: string): void {
   }
 }
 
+/**
+ * Check a list of public signals before they are used in a proof or a
+ * contract call.
+ *
+ * Each entry must be a decimal or `0x`-hex string that fits in 32 bytes and
+ * is smaller than the BN254 field modulus.
+ *
+ * Throws {@link ZkInputError} with code `INVALID_PUBLIC_INPUT` naming the
+ * failing `publicSignals[i]`.
+ *
+ * @example
+ * ```ts
+ * validatePublicSignals(["12345"]); // ok
+ * ```
+ */
 export function validatePublicSignals(publicSignals: string[]): void {
   if (!Array.isArray(publicSignals)) {
     throw new ZkInputError(
@@ -108,6 +123,20 @@ export function validatePublicSignals(publicSignals: string[]): void {
   });
 }
 
+/**
+ * Check a proof and its public signals before formatting or serializing them.
+ *
+ * Checks `proof.protocol === "groth16"`, the presence of `pi_a`/`pi_b`/`pi_c`
+ * with their `x`/`y` coordinates, that every coordinate is a decimal string
+ * inside the BN254 field, and then runs {@link validatePublicSignals}.
+ *
+ * Throws {@link ZkInputError} naming the failing field.
+ *
+ * @example
+ * ```ts
+ * validateProofInput(proof, publicSignals);
+ * ```
+ */
 export function validateProofInput(proof: SnarkjsProof, publicSignals: string[]): void {
   if (proof === null || typeof proof !== "object") {
     throw new ZkInputError("proof", `is not an object (received ${typeof proof})`);
@@ -145,6 +174,21 @@ function assertBufferLength(value: Buffer, expected: number, field: string): voi
   }
 }
 
+/**
+ * Check already-formatted calldata before it is sent to a contract.
+ *
+ * `proofA` and `proofC` must be 64-byte Buffers, `proofB` a 128-byte Buffer,
+ * and every `publicInputs[i]` a 32-byte Buffer.
+ *
+ * Throws {@link ZkInputError} naming the failing field; `publicInputs`
+ * problems use code `INVALID_PUBLIC_INPUT`, the rest use the default
+ * `INVALID_PROOF_FORMAT`.
+ *
+ * @example
+ * ```ts
+ * validateCalldata(formatProof(proof, publicSignals));
+ * ```
+ */
 export function validateCalldata(calldata: SorobanProofCalldata): void {
   if (calldata === null || typeof calldata !== "object") {
     throw new ZkInputError("calldata", `is not an object (received ${typeof calldata})`);

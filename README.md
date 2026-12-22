@@ -14,6 +14,12 @@ Follow the step-by-step tutorial: [docs/tutorial-first-proof.md](docs/tutorial-f
 
 It covers prerequisites, Testnet account funding, exact commands, expected output, and a troubleshooting section.
 
+## SDK API reference
+
+Using the SDK from your own application? [docs/api-reference.md](docs/api-reference.md)
+is the primary reference: every exported function, type, and error, with a
+signature, parameter table, return value, error list, and example for each.
+
 ## Quick Start
 
 1. Install prerequisites: Node.js 22+, Rust, Stellar CLI, `make`, and `circom`.

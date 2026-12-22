@@ -103,6 +103,29 @@ function encodePublicInputs(publicSignals: string[]): Buffer[] {
 
 const MAX_U32 = 0xffffffff;
 
+/**
+ * Encode a snarkjs Groth16 proof and its public signals into the raw-bytes
+ * {@link SorobanProofCalldata} the verifier contracts take: `proofA`/`proofC`
+ * as 64-byte BN254 G1 points, `proofB` as a 128-byte G2 point, and each
+ * public input as 32 big-endian bytes.
+ *
+ * The G2 point is written in the coefficient order Soroban's host functions
+ * expect (imaginary before real), and each field element is left-padded to
+ * 32 bytes. The projective z-coordinates (`pi_a[2]`, `pi_b[2]`, `pi_c[2]`)
+ * are not encoded — the contract does not read them.
+ *
+ * Throws {@link ZkInputError} (via {@link validateProofInput}) for a proof or
+ * public signals that are not field elements, and {@link SorobanZkError} with
+ * code `INVALID_PROOF_FORMAT` or `INVALID_PUBLIC_INPUT` for a wrong protocol,
+ * a missing coordinate, an out-of-field value, a `vk.nPublic` mismatch, or an
+ * `expiryLedger` that is not a `u32`.
+ *
+ * @example
+ * ```ts
+ * const calldata = formatProof(proof, publicSignals);
+ * const withExpiry = formatProof(proof, publicSignals, 1_234_567);
+ * ```
+ */
 export function formatProof(
   proof: SnarkjsProof,
   publicSignals: string[],
