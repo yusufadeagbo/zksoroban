@@ -206,6 +206,19 @@ function decodeBoolArrayFromDiagnostics(
   return undefined;
 }
 
+/**
+ * Throw {@link NetworkMismatchError} unless `bundle` was generated for the
+ * same network as `networkPassphrase`.
+ *
+ * {@link verifyOnChain} and {@link estimateVerifyFee} call this for you when
+ * a `bundle` is passed, so a proof produced on one network is never
+ * submitted to another.
+ *
+ * @example
+ * ```ts
+ * assertBundleNetwork(bundle, TESTNET.networkPassphrase); // throws on a mismatch
+ * ```
+ */
 export function assertBundleNetwork(bundle: ProofBundle, networkPassphrase: string): void {
   if (bundle.networkPassphrase !== networkPassphrase) {
     throw new NetworkMismatchError(bundle.networkPassphrase, networkPassphrase);
@@ -250,6 +263,31 @@ function resolveCalldata(opts: VerifyOptions): SorobanProofCalldata {
   );
 }
 
+/**
+ * Verify one Groth16 proof against `contracts/verifier`'s `verify_proof` by
+ * submitting a signed Stellar transaction.
+ *
+ * This is the only SDK function that spends a fee and writes contract state:
+ * `contracts/verifier` enforces per-caller auth, per-caller rate limiting,
+ * and optional proof expiry, so a `keypair` is required and the result comes
+ * back only after the transaction is confirmed on a ledger. For a
+ * simulation-only check with no fee, use {@link verifyViaRegistry} instead.
+ *
+ * Throws {@link ZkInputError} (via {@link validateCalldata}) for malformed
+ * calldata, and {@link NetworkMismatchError} when the RPC server's passphrase
+ * disagrees with `opts.network.networkPassphrase` or with `opts.bundle`'s own
+ * `networkPassphrase`.
+ *
+ * @example
+ * ```ts
+ * const { verified, txHash, fee } = await verifyOnChain({
+ *   network: TESTNET,
+ *   keypair: Keypair.fromSecret(secret),
+ *   bundle,
+ *   retry: { maxRetries: 3 },
+ * });
+ * ```
+ */
 export async function verifyOnChain(opts: VerifyOptions): Promise<VerifyResult> {
   const logger: Logger = opts.logger ? createLogger("DEBUG", opts.logger) : defaultLogger;
   const calldata = resolveCalldata(opts);
