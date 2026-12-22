@@ -146,6 +146,8 @@ sense.
 
 ### Changed
 
+- **contracts**: all four packages use `soroban-sdk` 30.1.0. Build them with
+  `stellar contract build` from Stellar CLI 30 or later, not plain `cargo build`.
 - **sdk, BREAKING**: every RPC-touching SDK function (`verifyOnChain`,
   `verifyBatchOnChain`, `verifyViaRegistry`, `verifyBatchViaRegistry`,
   `estimateVerifyFee`, `getContractConfig`, `getContractVersion`) now

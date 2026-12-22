@@ -2,7 +2,7 @@
 
 How to deploy your own copy of `contracts/verifier`, check that it works, and recover if something goes wrong. It uses Testnet first, then lists what changes on Mainnet.
 
-Run every command from the repository root, in the same terminal. The commands were tested on Testnet with Stellar CLI 25.2.0, snarkjs 0.7.6 and circom 2.2.3. IDs, hashes and ledger numbers will be different for you.
+Run every command from the repository root, in the same terminal. The commands were tested on Testnet with Stellar CLI 25.2.0, snarkjs 0.7.6 and circom 2.2.3, before the contracts moved to `soroban-sdk` 30. IDs, hashes and ledger numbers will be different for you.
 
 `contracts/verifier` checks proofs for one circuit. If you need several circuits, use `contracts/registry` instead: see [multi-circuit.md](multi-circuit.md).
 
@@ -10,7 +10,7 @@ Run every command from the repository root, in the same terminal. The commands w
 
 - Node.js 22 or later
 - Rust, with the WebAssembly target: `rustup target add wasm32v1-none`
-- [Stellar CLI](https://developers.stellar.org/docs/tools/cli/install-cli): `cargo install --locked stellar-cli`
+- [Stellar CLI 30 or later](https://developers.stellar.org/docs/tools/cli/install-cli): `cargo install --locked stellar-cli`
 - [circom 2](https://docs.circom.io/getting-started/installation/), for the smoke test
 
 Install dependencies and build the SDK, which converts keys and proofs into the format the contract reads:

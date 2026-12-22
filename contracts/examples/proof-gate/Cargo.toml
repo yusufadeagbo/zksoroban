@@ -9,11 +9,11 @@ description = "Example contract calling contracts/verifier cross-contract via Ve
 crate-type = ["cdylib"]
 
 [dependencies]
-soroban-sdk = "27.0.0"
+soroban-sdk = "30.1.0"
 zksoroban-verifier-interface = { path = "../../verifier-interface" }
 
 [dev-dependencies]
-soroban-sdk = { version = "27.0.0", features = ["testutils"] }
+soroban-sdk = { version = "30.1.0", features = ["testutils"] }
 
 [profile.release]
 opt-level = "z"

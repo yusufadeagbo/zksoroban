@@ -39,6 +39,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32v1-none
+      # soroban-sdk 30 only builds with this CLI, not plain cargo. Keep its
+      # major version at or above the SDK's.
+      - uses: stellar/stellar-cli@v30.1.0
       - run: cargo test --manifest-path contracts/verifier-interface/Cargo.toml --locked
       # `cargo test --manifest-path contracts/verifier/Cargo.toml` below
       # picks up every test target under that manifest, including
@@ -49,7 +52,7 @@ jobs:
       # after — the cost check isn't a separate step, it's already part of
       # the test run below.
       - name: Build verifier release wasm
-        run: cargo build --manifest-path contracts/verifier/Cargo.toml --target wasm32v1-none --release --locked
+        run: stellar contract build --manifest-path contracts/verifier/Cargo.toml --locked
       - run: cargo test --manifest-path contracts/verifier/Cargo.toml --locked
       - run: cargo test --manifest-path contracts/registry/Cargo.toml --locked
       - run: cargo test --manifest-path contracts/examples/proof-gate/Cargo.toml --locked
@@ -80,11 +83,12 @@ jobs:
         with:
           targets: wasm32v1-none
           components: llvm-tools-preview
+      - uses: stellar/stellar-cli@v30.1.0
       - uses: taiki-e/install-action@cargo-llvm-cov
       # tests/cost_regression.rs reads the release wasm, same as in the
       # contract job.
       - name: Build verifier release wasm
-        run: cargo build --manifest-path contracts/verifier/Cargo.toml --target wasm32v1-none --release --locked
+        run: stellar contract build --manifest-path contracts/verifier/Cargo.toml --locked
       - run: cargo llvm-cov --manifest-path contracts/verifier/Cargo.toml --locked --lcov --output-path contracts/verifier/lcov.info
       - uses: codecov/codecov-action@v7
         with:
