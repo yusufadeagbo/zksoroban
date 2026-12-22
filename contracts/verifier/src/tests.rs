@@ -1591,10 +1591,17 @@ fn accept_admin_fails_without_pending_admin() {
     assert_eq!(result, Err(Ok(Error::NoPendingAdmin)));
 }
 
+/// The smallest Wasm module the host accepts: a header plus the metadata
+/// section naming the protocol it was built for. Enough to upload and upgrade
+/// to without needing a compiled contract.
+const MINIMAL_WASM: &[u8] = b"\0asm\x01\0\0\0\
+    \x00\x1e\x11contractenvmetav0\
+    \0\0\0\0\0\0\0\x1b\0\0\0\0";
+
 #[test]
 fn upgrade_succeeds_for_admin() {
     let (env, _admin, client) = setup(10, 100);
-    let wasm_hash = env.deployer().upload_contract_wasm(Bytes::new(&env));
+    let wasm_hash = env.deployer().upload_contract_wasm(Bytes::from_slice(&env, MINIMAL_WASM));
 
     client.upgrade(&wasm_hash);
 }
@@ -1603,7 +1610,7 @@ fn upgrade_succeeds_for_admin() {
 fn upgrade_rejects_non_admin_caller() {
     let (env, _admin, client) = setup(10, 100);
     let attacker = Address::generate(&env);
-    let wasm_hash = env.deployer().upload_contract_wasm(Bytes::new(&env));
+    let wasm_hash = env.deployer().upload_contract_wasm(Bytes::from_slice(&env, MINIMAL_WASM));
 
     let result = client
         .mock_auths(&[MockAuth {

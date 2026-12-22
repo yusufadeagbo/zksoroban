@@ -41,9 +41,9 @@ To prove membership, Bob shows that his leaf, combined with the hashes beside hi
 - Node.js 22 or later
 - [circom 2](https://docs.circom.io/getting-started/installation/)
 - Rust, with the WebAssembly target: `rustup target add wasm32v1-none`
-- [Stellar CLI](https://developers.stellar.org/docs/tools/cli/install-cli): `cargo install --locked stellar-cli`
+- [Stellar CLI 30 or later](https://developers.stellar.org/docs/tools/cli/install-cli): `cargo install --locked stellar-cli`
 
-Run everything from the repository root, in the same terminal. The code was tested with circom 2.2.3, snarkjs 0.7.6 and Stellar CLI 25.2.0. Roots and contract IDs will be different for you, because the secrets are random.
+Run everything from the repository root, in the same terminal. The code was tested with circom 2.2.3, snarkjs 0.7.6 and Stellar CLI 25.2.0, before the contracts moved to `soroban-sdk` 30. Roots and contract IDs will be different for you, because the secrets are random.
 
 ## Step 1: Set Up
 

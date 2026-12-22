@@ -25,7 +25,7 @@ install:
 build: build-contract build-sdk
 
 build-contract:
-	cargo build --manifest-path $(CONTRACT_MANIFEST) --target wasm32v1-none --release
+	stellar contract build --manifest-path $(CONTRACT_MANIFEST)
 
 build-sdk:
 	npm run build --prefix sdk

@@ -146,6 +146,8 @@ sense.
 
 ### Changed
 
+- **contracts**: all four packages use `soroban-sdk` 30.1.0. Build them with
+  `stellar contract build` from Stellar CLI 30 or later, not plain `cargo build`.
 - **deps**: `snarkjs` 0.8.1 in the demo and `ffjavascript` 0.4.0 in the SDK.
   The SDK accepts `snarkjs` 0.7.5+ or 0.8.1+, and CI now makes a real proof.
 - **sdk, BREAKING**: every RPC-touching SDK function (`verifyOnChain`,

@@ -11,7 +11,7 @@
 //! already be built:
 //!
 //! ```sh
-//! cargo build --manifest-path contracts/verifier/Cargo.toml --target wasm32v1-none --release
+//! stellar contract build --manifest-path contracts/verifier/Cargo.toml
 //! cargo test --manifest-path contracts/verifier/Cargo.toml --test cost_regression
 //! ```
 //!
@@ -152,7 +152,7 @@ fn built_wasm() -> std::vec::Vec<u8> {
     std::fs::read(&wasm_path).unwrap_or_else(|err| {
         panic!(
             "could not read {} ({err}) -- build it first:\n  \
-             cargo build --manifest-path contracts/verifier/Cargo.toml --target wasm32v1-none --release",
+             stellar contract build --manifest-path contracts/verifier/Cargo.toml",
             wasm_path.display()
         )
     })
