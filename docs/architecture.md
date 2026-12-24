@@ -329,7 +329,7 @@ Every key `contracts/verifier` can write (`DataKey` in
 | `Paused` | `bool` | instance | `pause`, `unpause` | 0 or 1 |
 | `AllowlistEnabled` | `bool` | instance | `set_allowlist_mode` | 0 or 1 |
 | `Allowlist(Address)` | `bool` | instance | `add_to_allowlist` | one per listed address |
-| `VerificationCount(BytesN<32>)` | `u64` | instance | successful verification | one per distinct set of public inputs |
+| `VerificationCount(BytesN<32>)` | `u64` | persistent | successful verification | one per distinct set of public inputs |
 | `CallCount(Address, u32)` | `u32` | temporary | every verification attempt that isn't rolled back | one per caller per window, until it expires |
 | `Nullifier(BytesN<32>)` | `bool` | persistent | successful verification | one per accepted proof |
 
@@ -366,13 +366,16 @@ public-input commitment (the same sha256 hash published as `inputs_hash`
 in `VerificationResult`), for off-chain analytics and abuse detection —
 queryable via `verification_count`.
 
-This uses `env.storage().instance()` with a `u64` counter, per issue
-#41's specification. Unlike `CallCount` (finding #6), the commitment is
-derived from the proof's public inputs which the circuit author controls,
-so an attacker cannot mint unbounded distinct commitments to grow
-storage. The counter increments only on a successful pairing check —
-failed proof attempts do not affect the count. The admin can call
-`upgrade` to redeploy from scratch if storage ever becomes a concern.
+Each counter is its own `env.storage().persistent()` entry. Almost every proof
+has new public inputs, so almost every proof adds one. Instance storage is a
+single entry that every call loads, and Testnet limits it to 65,536 bytes. An
+earlier version kept the counters there, which would have stopped the contract
+from accepting proofs after roughly 700. Separate entries don't affect other
+calls.
+
+The counter increments only on a successful pairing check. Counters written by
+an older deployment stay in its instance storage and are no longer read, so
+after an `upgrade` the counts start again from zero.
 
 ### Timelocked Verifying-Key Updates
 

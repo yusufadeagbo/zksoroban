@@ -423,7 +423,7 @@ fn verify_batch_increments_the_verification_count_for_each_item() {
 }
 
 #[test]
-fn verification_count_lives_in_instance_storage() {
+fn verification_count_lives_in_persistent_storage() {
     let (env, _admin, client) = setup(10, 50);
     let caller = caller_a(&env);
 
@@ -433,9 +433,26 @@ fn verification_count_lives_in_instance_storage() {
     let count_key = DataKey::VerificationCount(commitment);
 
     env.as_contract(&client.address, || {
-        assert!(env.storage().instance().has(&count_key));
+        assert!(env.storage().persistent().has(&count_key));
+        assert!(!env.storage().instance().has(&count_key));
         assert!(!env.storage().temporary().has(&count_key));
     });
+}
+
+#[test]
+fn verifying_proofs_does_not_grow_instance_storage() {
+    // Instance storage is one size-limited entry that every call loads.
+    let (env, _admin, client) = setup(10, 100);
+    let caller = caller_a(&env);
+    let instance_entries =
+        || env.as_contract(&client.address, || env.storage().instance().all().len());
+    let before = instance_entries();
+
+    assert!(call_valid(&env, &client, &caller));
+    assert!(call_valid_1b(&env, &client, &caller));
+    assert!(call_valid_2(&env, &client, &caller));
+
+    assert_eq!(instance_entries(), before);
 }
 
 #[test]

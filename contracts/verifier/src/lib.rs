@@ -148,7 +148,7 @@ impl VerifierContract {
     /// verified.
     pub fn verification_count(env: Env, commitment: BytesN<32>) -> u64 {
         env.storage()
-            .instance()
+            .persistent()
             .get(&DataKey::VerificationCount(commitment))
             .unwrap_or(0)
     }
@@ -634,17 +634,13 @@ fn publish_verification_result(
 /// public-input commitment, for off-chain analytics and abuse detection
 /// (see `VerifierContract::verification_count`).
 ///
-/// The counter uses `instance()` storage so it persists across calls and
-/// never resets — unlike `CallCount` (finding #6), the commitment is
-/// derived from the proof's public inputs which the contract author
-/// controls via the circuit, so an attacker cannot mint unbounded
-/// distinct commitments to grow storage. The admin can call `upgrade`
-/// to redeploy from scratch if storage ever becomes a concern.
+/// Each counter is its own `persistent()` entry. Almost every proof has new
+/// public inputs, so in `instance()` storage these would pile up in the one
+/// size-limited entry every call loads, until the contract stopped working.
 fn record_verification_attempt(env: &Env, commitment: &BytesN<32>) {
     let key = DataKey::VerificationCount(commitment.clone());
-    let current: u64 = env.storage().instance().get(&key).unwrap_or(0);
-    let next = current + 1;
-    env.storage().instance().set(&key, &next);
+    let current: u64 = env.storage().persistent().get(&key).unwrap_or(0);
+    env.storage().persistent().set(&key, &(current + 1));
 }
 
 /// The circuit's `caller` input: sha256 of the address's XDR with the top
