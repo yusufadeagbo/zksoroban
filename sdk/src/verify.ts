@@ -239,13 +239,41 @@ function assertNetworkPassphrase(network: NetworkConfig, actualPassphrase: strin
   }
 }
 
+/** Default proof lifetime: about 10 minutes at 5 seconds a ledger. */
+const DEFAULT_EXPIRY_LEDGERS = 120;
+
+/** The latest ledger plus {@link DEFAULT_EXPIRY_LEDGERS}, encoded as a public input. */
+async function defaultExpiryInput(server: rpc.Server): Promise<Buffer> {
+  const { sequence } = await server.getLatestLedger();
+  const encoded = Buffer.alloc(32);
+  encoded.writeUInt32BE(sequence + DEFAULT_EXPIRY_LEDGERS, 28);
+  return encoded;
+}
+
+/**
+ * `contracts/verifier` returns `false` for a proof with no expiry, so a bundle
+ * sent without one gets the default. Raw `calldata` is sent exactly as given.
+ */
+async function addBundleExpiry(
+  server: rpc.Server,
+  opts: VerifyOptions,
+  calldata: SorobanProofCalldata
+): Promise<SorobanProofCalldata> {
+  if (opts.calldata || opts.expiryLedger !== undefined) {
+    return calldata;
+  }
+
+  const expiry = await defaultExpiryInput(server);
+  return { ...calldata, publicInputs: [...calldata.publicInputs, expiry] };
+}
+
 function resolveCalldata(opts: VerifyOptions): SorobanProofCalldata {
   if (opts.calldata) {
     return opts.calldata;
   }
 
   if (opts.bundle) {
-    return formatProof(opts.bundle.proof, opts.bundle.publicSignals);
+    return formatProof(opts.bundle.proof, opts.bundle.publicSignals, opts.expiryLedger);
   }
 
   throw new SorobanZkError(
@@ -256,8 +284,8 @@ function resolveCalldata(opts: VerifyOptions): SorobanProofCalldata {
 
 export async function verifyOnChain(opts: VerifyOptions): Promise<VerifyResult> {
   const logger: Logger = opts.logger ? createLogger("DEBUG", opts.logger) : defaultLogger;
-  const calldata = resolveCalldata(opts);
-  validateCalldata(calldata);
+  const baseCalldata = resolveCalldata(opts);
+  validateCalldata(baseCalldata);
 
   logger.debug("verifyOnChain", "resolving calldata", {
     hasBundle: !!opts.bundle,
@@ -274,6 +302,8 @@ export async function verifyOnChain(opts: VerifyOptions): Promise<VerifyResult> 
     if (opts.bundle) {
       assertBundleNetwork(opts.bundle, network.passphrase);
     }
+
+    const calldata = await addBundleExpiry(server, opts, baseCalldata);
 
     logger.debug("verifyOnChain", "getting account", { publicKey: opts.keypair.publicKey() });
     const account = await server.getAccount(opts.keypair.publicKey());
@@ -428,16 +458,25 @@ export async function verifyBatchOnChain(opts: VerifyBatchOptions): Promise<Veri
 
   logger.debug("verifyBatchOnChain", "formatting calldata items", { itemCount: opts.items.length });
 
-  const calldataItems = opts.items.map((item: VerifierBatchItem) =>
+  const baseCalldataItems = opts.items.map((item: VerifierBatchItem) =>
     formatProof(item.proof, item.publicSignals, item.expiryLedger)
   );
-  calldataItems.forEach(validateCalldata);
+  baseCalldataItems.forEach(validateCalldata);
 
   try {
     const server = makeServer(opts.network, opts.retry);
     logger.debug("verifyBatchOnChain", "getting network info");
     const network = await server.getNetwork();
     assertNetworkPassphrase(opts.network, network.passphrase);
+
+    // Same default as addBundleExpiry, fetched once for the whole batch.
+    const needsExpiry = opts.items.some((item) => item.expiryLedger === undefined);
+    const expiry = needsExpiry ? await defaultExpiryInput(server) : undefined;
+    const calldataItems = baseCalldataItems.map((calldata, index) =>
+      expiry && opts.items[index].expiryLedger === undefined
+        ? { ...calldata, publicInputs: [...calldata.publicInputs, expiry] }
+        : calldata
+    );
 
     logger.debug("verifyBatchOnChain", "getting account", { publicKey: opts.keypair.publicKey() });
     const account = await server.getAccount(opts.keypair.publicKey());
@@ -584,8 +623,8 @@ export interface EstimateVerifyFeeResult {
  */
 export async function estimateVerifyFee(opts: VerifyOptions): Promise<EstimateVerifyFeeResult> {
   const logger: Logger = opts.logger ? createLogger("DEBUG", opts.logger) : defaultLogger;
-  const calldata = resolveCalldata(opts);
-  validateCalldata(calldata);
+  const baseCalldata = resolveCalldata(opts);
+  validateCalldata(baseCalldata);
 
   logger.debug("estimateVerifyFee", "resolving calldata", {
     hasBundle: !!opts.bundle,
@@ -601,6 +640,8 @@ export async function estimateVerifyFee(opts: VerifyOptions): Promise<EstimateVe
     if (opts.bundle) {
       assertBundleNetwork(opts.bundle, network.passphrase);
     }
+
+    const calldata = await addBundleExpiry(server, opts, baseCalldata);
 
     logger.debug("estimateVerifyFee", "getting account", { publicKey: opts.keypair.publicKey() });
     const account = await server.getAccount(opts.keypair.publicKey());

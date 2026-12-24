@@ -11,8 +11,19 @@ import test from "node:test";
 import { BASE_FEE, Keypair, xdr } from "@stellar/stellar-sdk";
 
 import { estimateVerifyFee } from "../src/verify";
-import { SorobanZkError, SorobanZkErrorCode, TESTNET, VerifyOptions } from "../src/types";
-import { InvokeTransaction, StubbableRpc } from "./fixtures";
+import {
+  ProofBundle,
+  SorobanZkError,
+  SorobanZkErrorCode,
+  TESTNET,
+  VerifyOptions
+} from "../src/types";
+import {
+  InvokeTransaction,
+  StubbableRpc,
+  VALID_PUBLIC_SIGNALS,
+  VALID_SNARKJS_PROOF
+} from "./fixtures";
 
 import * as stellarSdk from "@stellar/stellar-sdk";
 
@@ -46,6 +57,7 @@ function makeErrorSimResult(msg: string): object {
 function buildStub(simResult: object, capturedArgs: { args?: xdr.ScVal[] } = {}) {
   return {
     getNetwork: async () => ({ passphrase: STUB_PASSPHRASE }),
+    getLatestLedger: async () => ({ sequence: 1000 }),
     getAccount: async (id: string) => new stellarSdk.Account(id, "0"),
     simulateTransaction: async (tx: InvokeTransaction) => {
       const op = tx.operations[0];
@@ -134,4 +146,46 @@ test("estimateVerifyFee throws INVALID_PROOF_FORMAT when neither calldata nor bu
 test("estimateVerifyFee and EstimateVerifyFeeResult are exported from the SDK entry point", async () => {
   const sdk = await import("../src/index");
   assert.ok("estimateVerifyFee" in sdk, "estimateVerifyFee exported from index");
+});
+
+const STUB_BUNDLE: ProofBundle = {
+  proof: VALID_SNARKJS_PROOF,
+  publicSignals: VALID_PUBLIC_SIGNALS,
+  circuit: "poseidon_preimage",
+  generatedAt: "2026-05-29T00:00:00.000Z",
+  networkPassphrase: STUB_PASSPHRASE
+};
+
+/** Reads the expiry out of the captured verify_proof public inputs. */
+function capturedExpiry(args: xdr.ScVal[] | undefined): number {
+  const inputs = stellarSdk.scValToNative(args![4]) as Uint8Array[];
+  assert.equal(inputs.length, 2, "commitment and expiry");
+  return Buffer.from(inputs[1]).readUInt32BE(28);
+}
+
+test("estimateVerifyFee gives a bundle a default expiry after the latest ledger", async () => {
+  const captured: { args?: xdr.ScVal[] } = {};
+  await withStubbedServer(
+    () => buildStub(makeSuccessSimResult("100"), captured),
+    async () => {
+      await estimateVerifyFee({ network: TESTNET, keypair: STUB_KEYPAIR, bundle: STUB_BUNDLE });
+      assert.equal(capturedExpiry(captured.args), 1120);
+    }
+  );
+});
+
+test("estimateVerifyFee sends a bundle's own expiryLedger", async () => {
+  const captured: { args?: xdr.ScVal[] } = {};
+  await withStubbedServer(
+    () => buildStub(makeSuccessSimResult("100"), captured),
+    async () => {
+      await estimateVerifyFee({
+        network: TESTNET,
+        keypair: STUB_KEYPAIR,
+        bundle: STUB_BUNDLE,
+        expiryLedger: 5000
+      });
+      assert.equal(capturedExpiry(captured.args), 5000);
+    }
+  );
 });

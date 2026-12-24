@@ -173,7 +173,7 @@ so enabling it is always an explicit choice.
 Key properties:
 
 - **What is retried**: only the *read-only* transport requests —
-  `getNetwork`, `getAccount`, `simulateTransaction`, and
+  `getNetwork`, `getAccount`, `getLatestLedger`, `simulateTransaction`, and
   `prepareTransaction` — are individually wrapped. These are safe to
   replay: they mutate nothing on-chain and cost nothing.
 - **What is never retried**: `sendTransaction` is deliberately left

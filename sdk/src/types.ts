@@ -215,6 +215,12 @@ export interface VerifyOptions {
   calldata?: SorobanProofCalldata;
   bundle?: ProofBundle;
   /**
+   * Last ledger the proof is accepted on, used with `bundle`. Defaults to 120
+   * ledgers (about 10 minutes) after the latest one. Ignored with `calldata`,
+   * where the expiry comes from `formatProof`.
+   */
+  expiryLedger?: number;
+  /**
    * Optional retry policy for transient RPC failures. Omit for the
    * previous single-attempt behavior — see {@link RetryOptions}.
    */
@@ -279,6 +285,7 @@ export interface VerifyViaRegistryOptions {
 export interface VerifierBatchItem {
   proof: SnarkjsProof;
   publicSignals: string[];
+  /** Last ledger the proof is accepted on. Defaults to 120 ledgers after the latest one. */
   expiryLedger?: number;
 }
 

@@ -179,6 +179,10 @@ sense.
 
 ### Fixed
 
+- **sdk**: `verifyOnChain` and `estimateVerifyFee` with a `bundle`, and
+  `verifyBatchOnChain` items without an `expiryLedger`, left out the expiry
+  `contracts/verifier` requires, so they always came back `false`. They now
+  default to 120 ledgers after the latest one, or use `expiryLedger` if set.
 - **sdk**: runtime validation now accepts hex-encoded public signals,
   not only decimal (#160).
 - **sdk**: an off-by-one in the public-input field-element bound check

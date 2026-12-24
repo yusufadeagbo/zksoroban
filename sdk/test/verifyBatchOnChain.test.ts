@@ -77,6 +77,7 @@ const DEFAULT_OPTS: VerifyBatchOptions = {
 function buildSuccessStub(returnValues: boolean[], capturedArgs: { args?: xdr.ScVal[] } = {}) {
   return {
     getNetwork: async () => ({ passphrase: STUB_PASSPHRASE }),
+    getLatestLedger: async () => ({ sequence: 1000 }),
     getAccount: async (id: string) => new stellarSdk.Account(id, "0"),
     prepareTransaction: async (tx: InvokeTransaction) => {
       const op = tx.operations[0];
@@ -96,6 +97,7 @@ function buildSuccessStub(returnValues: boolean[], capturedArgs: { args?: xdr.Sc
 function buildSimulationErrorStub(message: string) {
   return {
     getNetwork: async () => ({ passphrase: STUB_PASSPHRASE }),
+    getLatestLedger: async () => ({ sequence: 1000 }),
     getAccount: async (id: string) => new stellarSdk.Account(id, "0"),
     prepareTransaction: async () => {
       throw new Error(message);
@@ -151,6 +153,21 @@ test("verifyBatchOnChain maps Error(Contract, #2) to RATE_LIMIT_EXCEEDED", async
         assert.equal(err.code, SorobanZkErrorCode.RATE_LIMIT_EXCEEDED);
         return true;
       });
+    }
+  );
+});
+
+test("verifyBatchOnChain gives items without an expiry the default one", async () => {
+  const captured: { args?: xdr.ScVal[] } = {};
+  await withStubbedServer(
+    () => buildSuccessStub([true, true], captured),
+    async () => {
+      await verifyBatchOnChain(DEFAULT_OPTS);
+      const items = stellarSdk.scValToNative(captured.args![1]) as {
+        public_inputs: Uint8Array[];
+      }[];
+      const expiries = items.map((item) => Buffer.from(item.public_inputs[1]).readUInt32BE(28));
+      assert.deepEqual(expiries, [1120, 123456]);
     }
   );
 });

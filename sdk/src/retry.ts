@@ -6,8 +6,8 @@
  *
  * `withRetry` wraps an RPC server (a `@stellar/stellar-sdk` `rpc.Server`,
  * or a duck-typed stub) so that its *read-only* requests — `getNetwork`,
- * `getAccount`, `simulateTransaction`, `prepareTransaction` — are retried
- * with exponential backoff when they fail transiently. Two methods are
+ * `getAccount`, `getLatestLedger`, `simulateTransaction`,
+ * `prepareTransaction` — are retried with exponential backoff when they fail transiently. Two methods are
  * deliberately left unwrapped:
  *
  * - `sendTransaction`: a signed submission is not idempotent. If the first
@@ -63,6 +63,7 @@ const DEFAULT_JITTER = true;
 const RETRIED_METHODS: ReadonlySet<string> = new Set([
   "getNetwork",
   "getAccount",
+  "getLatestLedger",
   "simulateTransaction",
   "prepareTransaction"
 ]);

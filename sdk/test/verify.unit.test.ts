@@ -13,12 +13,18 @@ import { Keypair, rpc, xdr } from "@stellar/stellar-sdk";
 import { verifyOnChain } from "../src/verify";
 import {
   NetworkMismatchError,
+  ProofBundle,
   SorobanZkError,
   SorobanZkErrorCode,
   TESTNET,
   VerifyOptions
 } from "../src/types";
-import { InvokeTransaction, StubbableRpc } from "./fixtures";
+import {
+  InvokeTransaction,
+  StubbableRpc,
+  VALID_PUBLIC_SIGNALS,
+  VALID_SNARKJS_PROOF
+} from "./fixtures";
 
 import * as stellarSdk from "@stellar/stellar-sdk";
 
@@ -81,6 +87,7 @@ function buildSuccessStub(
 ) {
   return {
     getNetwork: async () => ({ passphrase: STUB_PASSPHRASE }),
+    getLatestLedger: async () => ({ sequence: 1000 }),
     getAccount: async (id: string) => new stellarSdk.Account(id, "0"),
     prepareTransaction: async (tx: InvokeTransaction) => {
       const op = tx.operations[0];
@@ -101,6 +108,7 @@ function buildSuccessStub(
 function buildSimulationErrorStub(message: string) {
   return {
     getNetwork: async () => ({ passphrase: STUB_PASSPHRASE }),
+    getLatestLedger: async () => ({ sequence: 1000 }),
     getAccount: async (id: string) => new stellarSdk.Account(id, "0"),
     prepareTransaction: async () => {
       throw new Error(message);
@@ -327,6 +335,59 @@ test("verifyOnChain falls back to a generic error for an unrecognized failure", 
         assert.equal(err.code, SorobanZkErrorCode.CONTRACT_INVOCATION_FAILED);
         return true;
       });
+    }
+  );
+});
+
+const STUB_BUNDLE: ProofBundle = {
+  proof: VALID_SNARKJS_PROOF,
+  publicSignals: VALID_PUBLIC_SIGNALS,
+  circuit: "poseidon_preimage",
+  generatedAt: "2026-05-29T00:00:00.000Z",
+  networkPassphrase: STUB_PASSPHRASE
+};
+
+/** Reads the expiry out of the captured verify_proof public inputs. */
+function capturedExpiry(args: xdr.ScVal[] | undefined): number {
+  const inputs = stellarSdk.scValToNative(args![4]) as Uint8Array[];
+  assert.equal(inputs.length, 2, "commitment and expiry");
+  return Buffer.from(inputs[1]).readUInt32BE(28);
+}
+
+test("verifyOnChain gives a bundle a default expiry after the latest ledger", async () => {
+  const captured: { args?: xdr.ScVal[] } = {};
+  await withStubbedServer(
+    () => buildSuccessStub(captured, { returnValue: xdr.ScVal.scvBool(true) }),
+    async () => {
+      await verifyOnChain({ network: TESTNET, keypair: STUB_KEYPAIR, bundle: STUB_BUNDLE });
+      assert.equal(capturedExpiry(captured.args), 1120);
+    }
+  );
+});
+
+test("verifyOnChain sends a bundle's own expiryLedger", async () => {
+  const captured: { args?: xdr.ScVal[] } = {};
+  await withStubbedServer(
+    () => buildSuccessStub(captured, { returnValue: xdr.ScVal.scvBool(true) }),
+    async () => {
+      await verifyOnChain({
+        network: TESTNET,
+        keypair: STUB_KEYPAIR,
+        bundle: STUB_BUNDLE,
+        expiryLedger: 5000
+      });
+      assert.equal(capturedExpiry(captured.args), 5000);
+    }
+  );
+});
+
+test("verifyOnChain sends calldata without adding an expiry", async () => {
+  const captured: { args?: xdr.ScVal[] } = {};
+  await withStubbedServer(
+    () => buildSuccessStub(captured, { returnValue: xdr.ScVal.scvBool(true) }),
+    async () => {
+      await verifyOnChain(DEFAULT_OPTS);
+      assert.equal((stellarSdk.scValToNative(captured.args![4]) as unknown[]).length, 1);
     }
   );
 });
