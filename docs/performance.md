@@ -146,8 +146,7 @@ table, not a raw instruction count:
 `contracts/verifier/tests/cost_regression.rs` is exactly that: it reads
 the already-built `contracts/verifier/target/wasm32v1-none/release/
 zksoroban_verifier.wasm`, registers it, runs `verify_proof` against the
-same `poseidon_preimage` fixture the "Contract verification cost" section
-above uses, and compares `env.cost_estimate().budget().cpu_instruction_cost()`
+`VALID_PROOF_*` fixture in `contracts/verifier/testdata/proofs.rs`, and compares `env.cost_estimate().budget().cpu_instruction_cost()`
 against `contracts/verifier/baseline-cost.json`.
 
 ### Running it

@@ -3,14 +3,20 @@
 use soroban_sdk::{
     contract, contractevent, contractimpl, contracttype,
     crypto::bn254::{Bn254Fr, Bn254G1Affine, Bn254G2Affine, BN254_G1_SERIALIZED_SIZE, BN254_G2_SERIALIZED_SIZE},
-    vec, Address, Bytes, BytesN, Env, String, Vec,
+    vec,
+    xdr::ToXdr,
+    Address, Bytes, BytesN, Env, String, Vec,
 };
 use zksoroban_verifier_interface::{Error, VerifierInterface};
 
 const PROOF_A_LEN: usize = BN254_G1_SERIALIZED_SIZE;
 const PROOF_B_LEN: usize = BN254_G2_SERIALIZED_SIZE;
-const CIRCUIT_PUBLIC_INPUT_COUNT: u32 = 1;
-const EXPECTED_PUBLIC_INPUT_COUNT: u32 = CIRCUIT_PUBLIC_INPUT_COUNT + 1;
+/// What `circuits/bound_preimage` exposes: commitment, caller, expiry ledger.
+const CIRCUIT_PUBLIC_INPUT_COUNT: u32 = 3;
+const VK_IC_LEN: u32 = CIRCUIT_PUBLIC_INPUT_COUNT + 1;
+/// What a call passes in `public_inputs`: commitment and expiry ledger. The
+/// contract works out the caller input itself, so it can't be faked.
+const EXPECTED_PUBLIC_INPUT_COUNT: u32 = 2;
 const CONTRACT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[contracttype]
@@ -106,8 +112,8 @@ impl VerifierContract {
     ) {
         assert!(window_size > 0, "window_size must be positive");
         assert!(
-            vk.ic.len() == EXPECTED_PUBLIC_INPUT_COUNT,
-            "verifying key ic length must equal EXPECTED_PUBLIC_INPUT_COUNT"
+            vk.ic.len() == VK_IC_LEN,
+            "verifying key ic length must equal VK_IC_LEN"
         );
 
         env.storage().instance().set(&DataKey::Admin, &admin);
@@ -172,7 +178,7 @@ impl VerifierContract {
     /// A second `propose_vk_update` call before the first one executes
     /// replaces it outright, resetting the delay against the new proposal.
     pub fn propose_vk_update(env: Env, vk: VerifyingKey) -> Result<(), Error> {
-        if vk.ic.len() != EXPECTED_PUBLIC_INPUT_COUNT {
+        if vk.ic.len() != VK_IC_LEN {
             return Err(Error::InvalidVerifyingKey);
         }
 
@@ -530,7 +536,28 @@ fn verify_one(env: &Env, caller: &Address, item: &ProofItem) -> Result<bool, Err
         .temporary()
         .extend_ttl(&count_key, limits.window_size, limits.window_size);
 
-    let nullifier = compute_nullifier(env, &item.proof_a);
+    if item.public_inputs.len() != EXPECTED_PUBLIC_INPUT_COUNT {
+        return Ok(false);
+    }
+
+    let expiry_bytes = item.public_inputs.get(1).unwrap();
+    let expiry_ledger = match read_expiry_ledger(&expiry_bytes) {
+        Some(value) => value,
+        None => return Ok(false),
+    };
+
+    if ledger > expiry_ledger {
+        return Err(Error::ProofExpired);
+    }
+
+    let commitment_input = Bn254Fr::from_bytes(item.public_inputs.get(0).unwrap());
+    let caller_input = compute_caller_input(env, caller);
+    let nullifier = compute_nullifier(
+        env,
+        &commitment_input.to_bytes(),
+        &caller_input,
+        &expiry_bytes,
+    );
     if env
         .storage()
         .persistent()
@@ -543,19 +570,6 @@ fn verify_one(env: &Env, caller: &Address, item: &ProofItem) -> Result<bool, Err
     let proof_b = read_g2(&item.proof_b, "proof_b");
     let proof_c = read_g1(&item.proof_c, "proof_c");
 
-    if item.public_inputs.len() != EXPECTED_PUBLIC_INPUT_COUNT {
-        return Ok(false);
-    }
-
-    let expiry_ledger = match read_expiry_ledger(&item.public_inputs.get(1).unwrap()) {
-        Some(value) => value,
-        None => return Ok(false),
-    };
-
-    if ledger > expiry_ledger {
-        return Err(Error::ProofExpired);
-    }
-
     let vk: VerifyingKey = env
         .storage()
         .instance()
@@ -566,11 +580,18 @@ fn verify_one(env: &Env, caller: &Address, item: &ProofItem) -> Result<bool, Err
     let vk_beta = Bn254G2Affine::from_bytes(vk.beta);
     let vk_gamma = Bn254G2Affine::from_bytes(vk.gamma);
     let vk_delta = Bn254G2Affine::from_bytes(vk.delta);
-    let vk_ic0 = Bn254G1Affine::from_bytes(vk.ic.get(0).unwrap());
-    let vk_ic1 = Bn254G1Affine::from_bytes(vk.ic.get(1).unwrap());
-
-    let public_input = Bn254Fr::from_bytes(item.public_inputs.get(0).unwrap());
-    let vk_x = vk_ic0 + (vk_ic1 * public_input);
+    let ic = |index: u32| Bn254G1Affine::from_bytes(vk.ic.get(index).unwrap());
+    // One combined multiplication costs less than three separate ones.
+    let vk_x = ic(0)
+        + env.crypto().bn254().g1_msm(
+            vec![env, ic(1), ic(2), ic(3)],
+            vec![
+                env,
+                commitment_input,
+                Bn254Fr::from_bytes(caller_input),
+                Bn254Fr::from_bytes(expiry_bytes),
+            ],
+        );
 
     let verified = env.crypto().bn254().pairing_check(
         vec![env, proof_a, -vk_alpha, -vk_x, -proof_c],
@@ -626,15 +647,31 @@ fn record_verification_attempt(env: &Env, commitment: &BytesN<32>) {
     env.storage().instance().set(&key, &next);
 }
 
-/// Derives a proof's nullifier from `proof_a`'s raw bytes for replay
-/// protection (see [zksoroban#11](https://github.com/yusufadeagbo/zksoroban/issues/11)
-/// and `docs/security.md`'s nullifier finding for why this is sha256, not
-/// the Poseidon the issue names). Per `docs/proof-format.md`'s G1
-/// encoding, `proof_a` already *is* `x || y` (32-byte big-endian
-/// coordinates, 64 bytes total) — there's nothing to split out, the raw
-/// bytes are exactly the two coordinates concatenated.
-fn compute_nullifier(env: &Env, proof_a: &Bytes) -> BytesN<32> {
-    env.crypto().sha256(proof_a).to_bytes()
+/// The circuit's `caller` input: sha256 of the address's XDR with the top
+/// three bits cleared, so it always fits the BN254 scalar field. The SDK's
+/// `callerInput` must match this.
+fn compute_caller_input(env: &Env, caller: &Address) -> BytesN<32> {
+    let mut hash = env.crypto().sha256(&caller.to_xdr(env)).to_array();
+    hash[0] &= 0x1f;
+    BytesN::from_array(env, &hash)
+}
+
+/// Identifies what a proof proves, not the proof's own bytes. Anyone can turn
+/// a valid Groth16 proof into other valid proofs of the same statement, so a
+/// hash of the proof would let a changed copy through. Every input here is
+/// bound by the circuit, and `commitment` must already be reduced into the
+/// field, or `commitment + r` would count as a different statement.
+fn compute_nullifier(
+    env: &Env,
+    commitment: &BytesN<32>,
+    caller_input: &BytesN<32>,
+    expiry: &BytesN<32>,
+) -> BytesN<32> {
+    let mut bytes = Bytes::new(env);
+    bytes.append(commitment.as_ref());
+    bytes.append(caller_input.as_ref());
+    bytes.append(expiry.as_ref());
+    env.crypto().sha256(&bytes).to_bytes()
 }
 
 fn compute_inputs_hash(env: &Env, public_inputs: &Vec<BytesN<32>>) -> BytesN<32> {

@@ -12,6 +12,7 @@ import {
 } from "@stellar/stellar-sdk";
 
 import { withRetry } from "./retry.js";
+import { formatBoundProof } from "./boundProof.js";
 import { formatProof } from "./proof.js";
 import { createLogger, defaultLogger, Logger, LogHandler } from "./logger.js";
 import {
@@ -245,7 +246,7 @@ function resolveCalldata(opts: VerifyOptions): SorobanProofCalldata {
   }
 
   if (opts.bundle) {
-    return formatProof(opts.bundle.proof, opts.bundle.publicSignals);
+    return formatBoundProof(opts.bundle.proof, opts.bundle.publicSignals, opts.keypair.publicKey());
   }
 
   throw new SorobanZkError(
@@ -410,7 +411,7 @@ export async function verifyOnChain(opts: VerifyOptions): Promise<VerifyResult> 
  *   keypair,
  *   items: [
  *     { proof: proofA, publicSignals: signalsA },
- *     { proof: proofB, publicSignals: signalsB, expiryLedger: 123456 },
+ *     { proof: proofB, publicSignals: signalsB },
  *   ],
  * });
  * console.log(result.verified); // [true, false]
@@ -429,7 +430,7 @@ export async function verifyBatchOnChain(opts: VerifyBatchOptions): Promise<Veri
   logger.debug("verifyBatchOnChain", "formatting calldata items", { itemCount: opts.items.length });
 
   const calldataItems = opts.items.map((item: VerifierBatchItem) =>
-    formatProof(item.proof, item.publicSignals, item.expiryLedger)
+    formatBoundProof(item.proof, item.publicSignals, opts.keypair.publicKey())
   );
   calldataItems.forEach(validateCalldata);
 

@@ -260,11 +260,13 @@ The contract:
 
 1. requires the caller's own Soroban auth
 2. enforces a per-caller, per-window rate limit
-3. parses `proof_a`, `proof_b`, `proof_c`
-4. parses the public input field element and the `expiry_ledger` field,
-   rejecting proofs whose expiry has already passed
-5. reads the currently-stored verifying key and reconstructs
-   `vk_x = IC[0] + IC[1] * public_input`
+3. parses the commitment and the `expiry_ledger` field, rejecting proofs
+   whose expiry has already passed
+4. works out the circuit's `caller` input from the calling address, and
+   rejects a statement it has already accepted
+5. parses `proof_a`, `proof_b`, `proof_c`, reads the currently-stored
+   verifying key and reconstructs
+   `vk_x = IC[0] + IC[1] * commitment + IC[2] * caller + IC[3] * expiry_ledger`
 6. runs the Groth16 BN254 pairing equation
 7. returns `true` or `false`
 
@@ -418,57 +420,48 @@ put a visible, delayable window in front of.
 
 ### Nullifier Registry
 
-Per [zksoroban#11](https://github.com/yusufadeagbo/zksoroban/issues/11),
-`verify_one` (the shared core of `verify_proof` and `verify_batch`)
-derives a nullifier from each proof and rejects one it has already
-accepted:
+`contracts/verifier` accepts each statement once. A statement is what the
+proof proves: this commitment, for this caller, until this ledger.
 
 ```rust
-let nullifier = compute_nullifier(env, &item.proof_a); // sha256(proof_a)
+let nullifier = compute_nullifier(env, &commitment, &caller_input, &expiry);
 if env.storage().persistent().has(&DataKey::Nullifier(nullifier.clone())) {
     return Err(Error::AlreadyUsed);
 }
-// ... byte parsing, expiry check, pairing check ...
+// ... pairing check ...
 if verified {
     env.storage().persistent().set(&DataKey::Nullifier(nullifier), &true);
 }
 ```
 
-The check runs right after the rate-limit counter is updated and before
-`proof_a`/`proof_b`/`proof_c` are even parsed into curve points — a
-replay is rejected as cheaply as this contract can reject anything,
-well before the pairing check (the expensive part) ever runs. The
-nullifier is only *stored* on a successful verification, so a rejected
-or malformed proof never occupies storage.
+The nullifier is `sha256(commitment || caller || expiry_ledger)`. It is
+checked before the pairing check, and only stored when a proof verifies.
 
-**Nullifier derivation is `sha256(proof_a)`, not the `Poseidon(proofA_x,
-proofA_y)` the issue names** — see `docs/security.md`'s finding #14 for
-the full reasoning (short version: Soroban has no ready-to-use Poseidon
-hash, only a low-level hazmat primitive that needs hand-supplied round
-constants, and a previous attempt at this issue was closed for calling
-an `env.poseidon()` method that doesn't exist). Per
-`docs/proof-format.md`'s G1 encoding, `proof_a`'s raw bytes already
-*are* `x || y` — the two 32-byte coordinates concatenated — so hashing
-`proof_a` directly is equivalent to hashing the two coordinates, no
-byte-splitting needed.
+**Why not a hash of the proof.** Anyone can turn a valid Groth16 proof into
+other valid proofs of the same statement, without knowing the secret. For
+example, negating both `proof_a` and `proof_b` leaves the pairing result
+unchanged. An earlier version stored `sha256(proof_a)`, which a changed copy
+would have passed.
 
-**This is per-proof, not per-statement.** Groth16 proofs are
-randomized: a second, independently-generated proof of the exact same
-secret has different proof bytes, a different nullifier, and verifies
-successfully again. This closes "resubmit the same calldata" — the
-literal replay attack — not "prove knowledge of this secret more than
-once," which needs its own commitment-level tracking in the
-application if that stronger property is what it actually needs (a
-one-time claim or vote, for instance). See `docs/security.md`'s
-Guarantees and Non-Guarantees section for the precise boundary.
+**Why the caller and expiry are in the circuit.** `circuits/bound_preimage`
+makes them public inputs, so changing either one breaks the proof. The
+contract computes the caller input from the address that authorized the call:
 
-`Nullifier(BytesN<32>)` entries live in **persistent** storage and are
-never cleaned up — [#11](https://github.com/yusufadeagbo/zksoroban/issues/11)'s
-own scope explicitly excludes nullifier expiry. Unlike the old
-`CallCount` bug (finding #6), an attacker cannot mint these for free:
-each one requires an actual successful pairing check against a real
-proof, submitted in a real, fee-paying transaction — the same bound
-`VerificationCount` (finding #11) already relies on.
+```text
+caller = sha256(XDR of the caller's address), top 3 bits cleared
+```
+
+A copied proof is useless to anyone else, and nobody can use it up before its
+owner does.
+
+**What it doesn't do.** Someone who knows the secret can prove it again with a
+different expiry or from another account. If a secret must only ever be used
+once, track the commitment in your own contract. The contract's address isn't
+part of the proof either, so its owner could use one proof on two deployments
+that share a verifying key.
+
+`Nullifier(BytesN<32>)` entries live in **persistent** storage and are never
+cleaned up. Each one needs a real proof and a paid transaction.
 
 ## Events
 
@@ -854,8 +847,7 @@ what a compromised admin key can do.
 
 ## Design Choices
 
-Why the verifier keeps its state minimal (admin + rate-limit counters,
-nothing proof- or nullifier-related):
+Why the verifier keeps its state minimal:
 
 - simpler to audit
 - cheaper to invoke
@@ -881,7 +873,7 @@ Why Groth16:
 
 Out of scope for the current architecture:
 
-- nullifier tracking
+- one-time use of a secret
 - multi-circuit verifier registries
 - privacy-preserving application logic
 - production trusted setup ceremonies

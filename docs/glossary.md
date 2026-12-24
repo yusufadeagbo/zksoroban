@@ -84,7 +84,7 @@ Used in: [`circuits/merkle_inclusion/README.md`](../circuits/merkle_inclusion/RE
 
 ## Nullifier
 
-A value recorded when something is used, so that using it again can be detected. In `contracts/verifier` it is the SHA-256 of `proofA`, so it blocks resubmitting the same proof. It does not limit a secret to one use, because a new proof of the same secret has a different nullifier.
+A value recorded when something is used, so that using it again can be detected. In `contracts/verifier` it is a hash of the commitment, caller and expiry ledger, so it blocks a used proof and any altered copy of it. It does not limit a secret to one use, because its owner can make a new proof with a different expiry.
 
 Used in: [architecture.md](architecture.md#nullifier-registry)
 

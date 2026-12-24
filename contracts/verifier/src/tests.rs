@@ -8,211 +8,21 @@ use soroban_sdk::testutils::{Address as _, Events as _, Ledger as _, MockAuth, M
 use soroban_sdk::{vec, Address, Bytes, BytesN, Env, Event as _, IntoVal, String, Vec};
 use zksoroban_verifier_interface::VerifierClient;
 
-const VK_ALPHA_G1: [u8; 64] = [
-    37, 174, 162, 190, 147, 137, 161, 46, 208, 40, 205, 226, 35, 65, 40, 44, 27, 28, 154, 20, 14,
-    58, 206, 243, 150, 37, 97, 176, 235, 29, 70, 139, 31, 142, 73, 125, 220, 208, 55, 78, 173, 173,
-    137, 157, 225, 191, 157, 158, 114, 100, 108, 79, 210, 25, 48, 31, 197, 192, 156, 46, 171, 152,
-    229, 95,
-];
+#[path = "../testdata/proofs.rs"]
+mod proofs;
+use proofs::*;
 
-const VK_BETA_G2: [u8; 128] = [
-    16, 192, 41, 89, 225, 138, 98, 99, 126, 10, 17, 115, 189, 205, 208, 100, 144, 178, 104, 213,
-    204, 186, 176, 7, 121, 123, 72, 37, 204, 63, 176, 252, 3, 140, 21, 18, 253, 163, 204, 42, 212,
-    230, 81, 138, 188, 135, 93, 67, 90, 44, 33, 135, 25, 165, 93, 183, 212, 179, 30, 8, 8, 211,
-    163, 195, 41, 211, 246, 214, 39, 241, 146, 1, 159, 19, 227, 209, 71, 86, 208, 245, 123, 226,
-    249, 207, 175, 129, 207, 140, 152, 64, 207, 168, 184, 182, 65, 48, 36, 103, 94, 218, 64, 127,
-    63, 69, 90, 209, 120, 139, 128, 240, 117, 187, 108, 187, 250, 62, 162, 205, 134, 52, 210, 194,
-    91, 79, 139, 106, 240, 246,
-];
+/// Proofs only work for the caller they were made for, so tests that need a
+/// passing proof use these fixed addresses.
+fn caller_a(env: &Env) -> Address {
+    Address::from_str(env, CALLER_A)
+}
 
-const VK_GAMMA_G2: [u8; 128] = [
-    25, 142, 147, 147, 146, 13, 72, 58, 114, 96, 191, 183, 49, 251, 93, 37, 241, 170, 73, 51, 53,
-    169, 231, 18, 151, 228, 133, 183, 174, 243, 18, 194, 24, 0, 222, 239, 18, 31, 30, 118, 66, 106,
-    0, 102, 94, 92, 68, 121, 103, 67, 34, 212, 247, 94, 218, 221, 70, 222, 189, 92, 217, 146, 246,
-    237, 9, 6, 137, 208, 88, 95, 240, 117, 236, 158, 153, 173, 105, 12, 51, 149, 188, 75, 49, 51,
-    112, 179, 142, 243, 85, 172, 218, 220, 209, 34, 151, 91, 18, 200, 94, 165, 219, 140, 109, 235,
-    74, 171, 113, 128, 141, 203, 64, 143, 227, 209, 231, 105, 12, 67, 211, 123, 76, 230, 204, 1,
-    102, 250, 125, 170,
-];
+fn caller_b(env: &Env) -> Address {
+    Address::from_str(env, CALLER_B)
+}
 
-const VK_DELTA_G2: [u8; 128] = [
-    30, 191, 14, 99, 80, 96, 169, 248, 115, 42, 4, 232, 241, 172, 231, 11, 209, 255, 181, 66, 226,
-    81, 114, 203, 9, 17, 245, 14, 21, 47, 108, 131, 15, 248, 194, 120, 215, 200, 221, 17, 228, 29,
-    179, 208, 106, 116, 75, 141, 105, 71, 58, 219, 87, 21, 148, 114, 143, 19, 198, 219, 143, 144,
-    108, 56, 15, 37, 69, 95, 78, 156, 17, 210, 113, 53, 223, 118, 131, 56, 26, 36, 122, 22, 151,
-    118, 241, 78, 236, 218, 93, 11, 9, 244, 103, 165, 60, 68, 32, 134, 231, 54, 45, 60, 153, 212,
-    159, 226, 92, 108, 13, 26, 210, 168, 196, 162, 240, 251, 27, 28, 214, 57, 40, 193, 243, 211,
-    56, 95, 104, 255,
-];
-
-const VK_IC0_G1: [u8; 64] = [
-    26, 87, 61, 103, 214, 216, 157, 137, 212, 69, 128, 237, 186, 96, 209, 103, 5, 192, 250, 53,
-    143, 250, 58, 172, 43, 103, 8, 35, 102, 252, 118, 220, 34, 5, 29, 156, 107, 195, 217, 202, 19,
-    76, 0, 7, 57, 7, 69, 159, 147, 101, 66, 84, 42, 223, 15, 201, 229, 15, 76, 155, 15, 63, 153,
-    23,
-];
-
-const VK_IC1_G1: [u8; 64] = [
-    14, 175, 26, 53, 220, 82, 18, 65, 43, 24, 73, 28, 169, 83, 160, 86, 59, 171, 175, 121, 78, 151,
-    209, 220, 243, 234, 179, 65, 226, 63, 53, 247, 14, 78, 72, 228, 67, 167, 115, 92, 178, 191, 32,
-    181, 102, 213, 116, 121, 173, 179, 91, 210, 78, 87, 214, 86, 119, 251, 37, 166, 188, 55, 49,
-    89,
-];
-
-const VALID_PROOF_A: [u8; PROOF_A_LEN] = [
-    28, 159, 72, 150, 222, 218, 126, 226, 53, 93, 4, 80, 73, 92, 40, 120, 36, 194, 215, 167, 39,
-    53, 38, 203, 78, 55, 154, 43, 183, 51, 27, 239, 39, 116, 225, 204, 223, 113, 45, 75, 145, 63,
-    162, 251, 115, 169, 233, 211, 196, 17, 50, 95, 10, 96, 100, 87, 103, 45, 222, 46, 22, 79, 236,
-    207,
-];
-
-const VALID_PROOF_B: [u8; PROOF_B_LEN] = [
-    1, 42, 5, 66, 163, 235, 37, 249, 221, 59, 28, 26, 28, 141, 222, 136, 44, 125, 57, 205, 174,
-    171, 120, 158, 215, 5, 37, 152, 128, 47, 109, 179, 10, 195, 151, 7, 203, 209, 91, 29, 216, 105,
-    99, 216, 134, 57, 249, 38, 63, 28, 61, 16, 237, 176, 106, 59, 106, 127, 132, 150, 173, 249, 24,
-    39, 37, 42, 7, 245, 29, 242, 177, 182, 170, 101, 22, 47, 23, 147, 59, 250, 162, 36, 95, 66,
-    122, 2, 75, 26, 188, 118, 101, 74, 47, 193, 255, 168, 11, 116, 62, 79, 44, 18, 181, 195, 110,
-    255, 73, 31, 99, 67, 197, 43, 29, 151, 157, 210, 34, 247, 134, 38, 31, 23, 4, 3, 49, 77, 27,
-    13,
-];
-
-const VALID_PROOF_C: [u8; PROOF_A_LEN] = [
-    17, 201, 219, 26, 68, 41, 61, 217, 55, 131, 157, 11, 39, 31, 149, 251, 231, 172, 120, 223, 35,
-    49, 86, 11, 238, 214, 162, 152, 3, 170, 201, 25, 12, 55, 128, 235, 89, 16, 108, 55, 145, 211,
-    153, 105, 252, 163, 82, 244, 31, 20, 102, 144, 205, 165, 13, 28, 60, 128, 197, 222, 246, 69, 1,
-    222,
-];
-
-const VALID_PUBLIC_INPUT: [u8; 32] = [
-    41, 23, 97, 0, 234, 169, 98, 189, 193, 254, 108, 101, 77, 106, 60, 19, 14, 150, 164, 209, 22,
-    139, 51, 132, 139, 137, 125, 197, 2, 130, 1, 51,
-];
-
-// A second, independently-generated valid proof for the same
-// poseidon_preimage circuit/VK (secret = 2, not the secret = 1 the
-// VALID_PROOF_* constants above prove) -- used by the nullifier tests to
-// confirm two distinct proofs are both accepted independently, not just
-// that the same proof once accepted stays accepted.
-const VALID_PROOF_A_2: [u8; PROOF_A_LEN] = [
-    26, 157, 98, 51, 46, 33, 183, 229, 88, 16, 86, 10, 226, 186, 4, 232, 183, 202, 12, 168, 194,
-    78, 115, 232, 218, 219, 155, 155, 212, 3, 30, 100, 24, 146, 139, 206, 15, 21, 186, 236, 74,
-    228, 89, 146, 184, 104, 10, 157, 122, 163, 174, 7, 226, 206, 245, 52, 146, 49, 172, 217, 6,
-    164, 99, 23,
-];
-
-const VALID_PROOF_B_2: [u8; PROOF_B_LEN] = [
-    1, 116, 173, 122, 99, 70, 61, 49, 7, 175, 150, 255, 135, 160, 84, 250, 130, 70, 156, 234, 154,
-    137, 55, 147, 25, 229, 249, 32, 135, 206, 118, 114, 4, 109, 21, 157, 227, 253, 128, 178, 52,
-    239, 135, 163, 32, 170, 46, 245, 222, 142, 120, 3, 253, 250, 49, 10, 67, 37, 7, 43, 24, 32, 86,
-    178, 15, 234, 193, 19, 242, 80, 79, 52, 213, 140, 42, 119, 69, 96, 64, 79, 137, 15, 57, 98, 49,
-    191, 125, 88, 155, 136, 73, 161, 204, 91, 216, 247, 4, 246, 13, 21, 4, 172, 30, 237, 238, 191,
-    0, 230, 200, 46, 112, 62, 148, 8, 77, 118, 116, 34, 249, 229, 179, 126, 102, 105, 147, 206,
-    235, 124,
-];
-
-const VALID_PROOF_C_2: [u8; PROOF_A_LEN] = [
-    38, 128, 146, 117, 160, 237, 10, 249, 15, 141, 182, 3, 194, 59, 127, 215, 177, 229, 146, 199,
-    110, 57, 100, 217, 188, 74, 221, 252, 153, 190, 6, 185, 31, 66, 12, 64, 180, 5, 49, 119, 64,
-    215, 174, 74, 92, 55, 63, 182, 223, 236, 27, 89, 104, 102, 239, 54, 148, 177, 29, 106, 181, 63,
-    243, 1,
-];
-
-const VALID_PUBLIC_INPUT_2: [u8; 32] = [
-    19, 29, 115, 207, 107, 48, 7, 154, 202, 13, 255, 106, 86, 28, 208, 238, 80, 181, 64, 135, 154,
-    190, 55, 154, 37, 160, 107, 36, 189, 226, 190, 189,
-];
-
-// A third valid proof: same secret (and so the same commitment / public
-// input) as VALID_PROOF_A/B/C, but independently generated -- Groth16
-// proving is randomized, so this has different proof bytes and therefore
-// a different nullifier, even though it proves the identical statement.
-// For tests that need two *different* successful verifications sharing
-// one commitment (verification_count), where VALID_PROOF_A_2 (a
-// different commitment entirely) wouldn't do.
-const VALID_PROOF_A_1B: [u8; PROOF_A_LEN] = [
-    40, 102, 72, 226, 209, 247, 125, 70, 182, 78, 158, 207, 203, 183, 178, 229, 196, 160, 254, 166,
-    253, 219, 189, 168, 10, 76, 246, 105, 69, 236, 206, 29, 26, 243, 244, 32, 202, 203, 124, 68,
-    63, 127, 117, 56, 206, 224, 193, 61, 26, 14, 178, 236, 116, 30, 179, 248, 147, 219, 45, 51,
-    129, 250, 150, 96,
-];
-
-const VALID_PROOF_B_1B: [u8; PROOF_B_LEN] = [
-    22, 157, 146, 161, 247, 13, 77, 96, 60, 220, 212, 81, 223, 62, 75, 95, 134, 171, 116, 236, 224,
-    151, 76, 110, 209, 150, 117, 160, 188, 52, 139, 34, 30, 185, 4, 255, 33, 240, 168, 13, 128,
-    216, 50, 166, 231, 178, 92, 44, 251, 4, 215, 180, 22, 66, 7, 56, 76, 189, 155, 61, 37, 122, 90,
-    165, 3, 90, 25, 79, 129, 142, 212, 209, 110, 92, 210, 70, 18, 131, 6, 121, 24, 235, 57, 255,
-    68, 183, 50, 45, 107, 54, 206, 12, 158, 75, 169, 230, 31, 89, 57, 68, 5, 186, 55, 117, 158,
-    120, 227, 149, 30, 223, 167, 207, 229, 197, 117, 135, 146, 21, 214, 207, 224, 84, 188, 255,
-    177, 194, 161, 62,
-];
-
-const VALID_PROOF_C_1B: [u8; PROOF_A_LEN] = [
-    2, 10, 240, 255, 192, 58, 209, 110, 224, 242, 79, 52, 127, 105, 100, 155, 23, 86, 67, 11, 111,
-    232, 139, 238, 150, 50, 156, 5, 0, 29, 230, 71, 16, 39, 217, 18, 158, 251, 197, 62, 53, 211,
-    121, 55, 118, 63, 120, 188, 1, 149, 5, 46, 194, 53, 60, 96, 122, 57, 235, 129, 145, 61, 123,
-    68,
-];
-
-// Two more valid proofs (secret = 3 and secret = 4), so the storage baseline
-// test can run five verifications that each store their own nullifier.
-const VALID_PROOF_A_3: [u8; PROOF_A_LEN] = [
-    48, 42, 31, 70, 213, 225, 125, 23, 202, 78, 141, 183, 49, 74, 98, 13, 189, 132, 199, 225, 183,
-    193, 64, 31, 96, 21, 19, 168, 110, 101, 15, 42, 43, 165, 57, 2, 77, 142, 239, 187, 252, 196,
-    101, 17, 135, 91, 169, 120, 80, 180, 243, 148, 61, 229, 46, 52, 15, 9, 147, 6, 48, 27, 30, 158,
-];
-
-const VALID_PROOF_B_3: [u8; PROOF_B_LEN] = [
-    11, 81, 243, 165, 96, 193, 140, 243, 105, 26, 236, 41, 167, 197, 74, 232, 141, 116, 134, 241,
-    76, 141, 246, 86, 115, 244, 32, 124, 18, 29, 4, 123, 2, 124, 69, 213, 23, 217, 67, 117, 244,
-    59, 184, 168, 6, 143, 48, 35, 180, 99, 8, 124, 19, 62, 104, 159, 63, 172, 42, 10, 21, 208, 79,
-    201, 13, 17, 144, 207, 176, 66, 98, 47, 158, 122, 15, 165, 4, 80, 42, 251, 185, 179, 187, 68,
-    61, 241, 253, 35, 215, 186, 63, 77, 198, 11, 125, 254, 29, 178, 116, 83, 147, 92, 52, 223, 153,
-    55, 106, 65, 211, 252, 20, 205, 139, 126, 102, 213, 249, 12, 147, 247, 166, 44, 100, 152, 7,
-    82, 150, 229,
-];
-
-const VALID_PROOF_C_3: [u8; PROOF_A_LEN] = [
-    35, 222, 140, 143, 179, 195, 109, 112, 224, 140, 49, 234, 252, 15, 235, 67, 110, 219, 85, 166,
-    131, 182, 114, 98, 57, 28, 89, 217, 198, 112, 203, 113, 11, 1, 36, 80, 184, 234, 187, 33, 96,
-    142, 16, 41, 177, 138, 33, 216, 226, 221, 241, 35, 230, 30, 25, 53, 214, 103, 117, 185, 99, 89,
-    82, 161,
-];
-
-const VALID_PUBLIC_INPUT_3: [u8; 32] = [
-    13, 78, 77, 36, 184, 144, 254, 103, 153, 190, 76, 245, 122, 209, 48, 120, 236, 15, 186, 169,
-    254, 145, 66, 59, 168, 187, 208, 194, 215, 4, 59, 212,
-];
-
-const VALID_PROOF_A_4: [u8; PROOF_A_LEN] = [
-    18, 178, 31, 13, 39, 110, 127, 165, 239, 171, 50, 228, 230, 25, 187, 196, 20, 164, 2, 128, 42,
-    221, 11, 48, 227, 74, 47, 56, 240, 99, 156, 57, 15, 158, 94, 135, 48, 53, 159, 110, 136, 182,
-    222, 33, 89, 107, 72, 189, 70, 205, 73, 103, 154, 214, 68, 136, 248, 169, 218, 149, 173, 195,
-    249, 192,
-];
-
-const VALID_PROOF_B_4: [u8; PROOF_B_LEN] = [
-    41, 164, 111, 151, 156, 232, 0, 139, 57, 12, 94, 137, 235, 137, 97, 131, 100, 245, 252, 17,
-    237, 72, 99, 255, 215, 212, 61, 252, 212, 166, 234, 178, 34, 138, 109, 196, 163, 126, 203, 124,
-    145, 208, 221, 191, 179, 233, 98, 82, 105, 161, 1, 244, 144, 98, 165, 180, 100, 36, 50, 161,
-    178, 116, 176, 103, 25, 138, 36, 130, 84, 16, 196, 96, 234, 106, 109, 140, 180, 163, 251, 156,
-    66, 179, 108, 133, 129, 109, 93, 215, 221, 124, 96, 96, 223, 30, 19, 82, 28, 144, 237, 91, 149,
-    85, 53, 167, 138, 54, 82, 246, 51, 54, 38, 123, 163, 1, 144, 112, 137, 136, 196, 97, 40, 70, 1,
-    79, 112, 118, 197, 0,
-];
-
-const VALID_PROOF_C_4: [u8; PROOF_A_LEN] = [
-    9, 117, 197, 13, 148, 58, 82, 201, 231, 230, 110, 33, 146, 221, 15, 163, 118, 17, 6, 233, 167,
-    60, 120, 107, 241, 39, 238, 79, 90, 85, 228, 215, 0, 217, 9, 209, 108, 157, 177, 217, 121, 86,
-    56, 211, 182, 184, 86, 99, 86, 208, 35, 243, 31, 127, 250, 83, 176, 84, 148, 25, 244, 94, 55,
-    241,
-];
-
-const VALID_PUBLIC_INPUT_4: [u8; 32] = [
-    21, 227, 111, 79, 249, 46, 34, 17, 250, 142, 217, 247, 175, 112, 127, 108, 140, 15, 20, 66, 37,
-    42, 133, 21, 13, 43, 141, 32, 56, 137, 13, 252,
-];
-
-fn poseidon_vk(env: &Env) -> VerifyingKey {
+fn fixture_vk(env: &Env) -> VerifyingKey {
     VerifyingKey {
         alpha: BytesN::from_array(env, &VK_ALPHA_G1),
         beta: BytesN::from_array(env, &VK_BETA_G2),
@@ -220,8 +30,10 @@ fn poseidon_vk(env: &Env) -> VerifyingKey {
         delta: BytesN::from_array(env, &VK_DELTA_G2),
         ic: vec![
             env,
-            BytesN::from_array(env, &VK_IC0_G1),
-            BytesN::from_array(env, &VK_IC1_G1),
+            BytesN::from_array(env, &VK_IC_G1[0]),
+            BytesN::from_array(env, &VK_IC_G1[1]),
+            BytesN::from_array(env, &VK_IC_G1[2]),
+            BytesN::from_array(env, &VK_IC_G1[3]),
         ],
     }
 }
@@ -235,7 +47,7 @@ fn setup(max_calls: u32, window_size: u32) -> (Env, Address, VerifierContractCli
     let env = Env::default();
     env.mock_all_auths();
     let admin = Address::generate(&env);
-    let vk = poseidon_vk(&env);
+    let vk = fixture_vk(&env);
     let contract_id = env.register(
         VerifierContract,
         (admin.clone(), max_calls, window_size, vk, DEFAULT_VK_UPDATE_DELAY),
@@ -268,11 +80,17 @@ fn call_with_expiry(
     caller: &Address,
     expiry_ledger: u32,
 ) -> bool {
+    let (a, b, c) = match expiry_ledger {
+        100 => (VALID_PROOF_A_EXP_100, VALID_PROOF_B_EXP_100, VALID_PROOF_C_EXP_100),
+        1000 => (VALID_PROOF_A_EXP_1000, VALID_PROOF_B_EXP_1000, VALID_PROOF_C_EXP_1000),
+        u32::MAX => (VALID_PROOF_A, VALID_PROOF_B, VALID_PROOF_C),
+        other => panic!("no proof fixture for expiry ledger {other}"),
+    };
     client.verify_proof(
         caller,
-        &Bytes::from_array(env, &VALID_PROOF_A),
-        &Bytes::from_array(env, &VALID_PROOF_B),
-        &Bytes::from_array(env, &VALID_PROOF_C),
+        &Bytes::from_array(env, &a),
+        &Bytes::from_array(env, &b),
+        &Bytes::from_array(env, &c),
         &public_inputs_with_expiry(env, expiry_ledger),
     )
 }
@@ -281,15 +99,25 @@ fn call_valid(env: &Env, client: &VerifierContractClient, caller: &Address) -> b
     call_with_expiry(env, client, caller, u32::MAX)
 }
 
-/// Same statement/commitment as `call_valid`, but a distinct, independently
-/// generated proof (VALID_PROOF_*_1B) -- so it has its own nullifier and
-/// isn't rejected as a replay of `call_valid`'s proof.
+/// Same commitment and caller as `call_valid`, but proven for a different
+/// expiry (VALID_PROOF_*_1B), so it isn't rejected as a replay.
 fn call_valid_1b(env: &Env, client: &VerifierContractClient, caller: &Address) -> bool {
     client.verify_proof(
         caller,
         &Bytes::from_array(env, &VALID_PROOF_A_1B),
         &Bytes::from_array(env, &VALID_PROOF_B_1B),
         &Bytes::from_array(env, &VALID_PROOF_C_1B),
+        &public_inputs_with_expiry(env, u32::MAX - 1),
+    )
+}
+
+/// Same commitment and expiry as `call_valid`, but proven for `caller_b`.
+fn call_valid_caller_b(env: &Env, client: &VerifierContractClient, caller: &Address) -> bool {
+    client.verify_proof(
+        caller,
+        &Bytes::from_array(env, &VALID_PROOF_A_CALLER_B),
+        &Bytes::from_array(env, &VALID_PROOF_B_CALLER_B),
+        &Bytes::from_array(env, &VALID_PROOF_C_CALLER_B),
         &public_inputs_with_expiry(env, u32::MAX),
     )
 }
@@ -320,7 +148,7 @@ fn version_returns_the_crate_version() {
 fn verify_proof_returns_true_for_valid_unexpired_proof() {
     let (env, _admin, client) = setup(10, 100);
     env.ledger().with_mut(|li| li.sequence_number = 100);
-    let caller = Address::generate(&env);
+    let caller = caller_a(&env);
 
     assert!(call_with_expiry(&env, &client, &caller, 1000));
 }
@@ -337,14 +165,14 @@ fn verify_proof_returns_true_for_valid_unexpired_proof() {
 fn published_verifier_client_interoperates_with_the_real_contract() {
     let (env, _admin, client) = setup(10, 100);
     env.ledger().with_mut(|li| li.sequence_number = 100);
-    let caller = Address::generate(&env);
+    let caller = caller_a(&env);
 
     let interface_client = VerifierClient::new(&env, &client.address);
     let verified = interface_client.verify_proof(
         &caller,
-        &Bytes::from_array(&env, &VALID_PROOF_A),
-        &Bytes::from_array(&env, &VALID_PROOF_B),
-        &Bytes::from_array(&env, &VALID_PROOF_C),
+        &Bytes::from_array(&env, &VALID_PROOF_A_EXP_1000),
+        &Bytes::from_array(&env, &VALID_PROOF_B_EXP_1000),
+        &Bytes::from_array(&env, &VALID_PROOF_C_EXP_1000),
         &public_inputs_with_expiry(&env, 1000),
     );
 
@@ -355,7 +183,7 @@ fn published_verifier_client_interoperates_with_the_real_contract() {
 fn verify_proof_rejects_expired_proof() {
     let (env, _admin, client) = setup(10, 100);
     env.ledger().with_mut(|li| li.sequence_number = 100);
-    let caller = Address::generate(&env);
+    let caller = caller_a(&env);
 
     let result = client.try_verify_proof(
         &caller,
@@ -372,7 +200,7 @@ fn verify_proof_rejects_expired_proof() {
 fn verify_proof_accepts_expiry_at_exactly_current_ledger() {
     let (env, _admin, client) = setup(10, 100);
     env.ledger().with_mut(|li| li.sequence_number = 100);
-    let caller = Address::generate(&env);
+    let caller = caller_a(&env);
 
     assert!(call_with_expiry(&env, &client, &caller, 100));
 }
@@ -380,7 +208,7 @@ fn verify_proof_accepts_expiry_at_exactly_current_ledger() {
 #[test]
 fn verify_proof_returns_false_for_tampered_proof_a() {
     let (env, _admin, client) = setup(10, 100);
-    let caller = Address::generate(&env);
+    let caller = caller_a(&env);
     let tampered = (-Bn254G1Affine::from_array(&env, &VALID_PROOF_A)).to_array();
 
     let result = client.verify_proof(
@@ -397,7 +225,7 @@ fn verify_proof_returns_false_for_tampered_proof_a() {
 #[test]
 fn verify_proof_returns_false_for_wrong_public_input_count() {
     let (env, _admin, client) = setup(10, 100);
-    let caller = Address::generate(&env);
+    let caller = caller_a(&env);
     let only_commitment = vec![&env, BytesN::from_array(&env, &VALID_PUBLIC_INPUT)];
 
     let result = client.verify_proof(
@@ -415,7 +243,7 @@ fn verify_proof_returns_false_for_wrong_public_input_count() {
 #[should_panic(expected = "proof_a must be 64 bytes")]
 fn verify_proof_panics_on_wrong_proof_a_length() {
     let (env, _admin, client) = setup(10, 100);
-    let caller = Address::generate(&env);
+    let caller = caller_a(&env);
 
     client.verify_proof(
         &caller,
@@ -429,14 +257,14 @@ fn verify_proof_panics_on_wrong_proof_a_length() {
 #[test]
 fn first_call_succeeds() {
     let (env, _admin, client) = setup(1, 100);
-    let caller = Address::generate(&env);
+    let caller = caller_a(&env);
     assert!(call_valid(&env, &client, &caller));
 }
 
 #[test]
 fn limit_hit_returns_error() {
     let (env, _admin, client) = setup(2, 100);
-    let caller = Address::generate(&env);
+    let caller = caller_a(&env);
 
     assert!(call_valid(&env, &client, &caller));
     assert!(call_valid_1b(&env, &client, &caller));
@@ -458,7 +286,7 @@ fn limit_hit_returns_error() {
 #[test]
 fn window_expiry_resets_counter() {
     let (env, _admin, client) = setup(1, 10);
-    let caller = Address::generate(&env);
+    let caller = caller_a(&env);
 
     assert!(call_valid(&env, &client, &caller));
 
@@ -493,29 +321,29 @@ fn verification_count_starts_at_zero_for_an_unseen_commitment() {
 #[test]
 fn verify_proof_increments_the_verification_count_for_its_commitment() {
     let (env, _admin, client) = setup(10, 100);
-    let caller = Address::generate(&env);
+    let caller = caller_a(&env);
     let commitment = compute_inputs_hash(&env, &public_inputs_with_expiry(&env, u32::MAX));
 
     assert!(call_valid(&env, &client, &caller));
     assert_eq!(client.verification_count(&commitment), 1u64);
 
-    // A second, distinct proof of the same statement -- not a replay --
-    // shares the same commitment and increments the same counter.
-    assert!(call_valid_1b(&env, &client, &caller));
+    // The same public inputs from another caller are a different statement,
+    // not a replay, and increment the same counter.
+    assert!(call_valid_caller_b(&env, &client, &caller_b(&env)));
     assert_eq!(client.verification_count(&commitment), 2u64);
 }
 
 #[test]
 fn verification_count_is_shared_across_different_callers_submitting_the_same_commitment() {
     let (env, _admin, client) = setup(10, 100);
-    let caller_a = Address::generate(&env);
-    let caller_b = Address::generate(&env);
+    let caller_a = caller_a(&env);
+    let caller_b = caller_b(&env);
     let commitment = compute_inputs_hash(&env, &public_inputs_with_expiry(&env, u32::MAX));
 
     // Two distinct proofs of the same statement, one per caller -- not
     // the same caller/proof pair replayed.
     assert!(call_valid(&env, &client, &caller_a));
-    assert!(call_valid_1b(&env, &client, &caller_b));
+    assert!(call_valid_caller_b(&env, &client, &caller_b));
 
     assert_eq!(client.verification_count(&commitment), 2u64);
 }
@@ -524,12 +352,9 @@ fn verification_count_is_shared_across_different_callers_submitting_the_same_com
 fn verification_count_does_not_leak_across_distinct_commitments() {
     let (env, _admin, client) = setup(10, 100);
     env.ledger().with_mut(|li| li.sequence_number = 100);
-    let caller = Address::generate(&env);
+    let caller = caller_a(&env);
 
-    // Two genuinely distinct proofs (not the same proof replayed with a
-    // different expiry -- expiry isn't bound into the proof itself, so
-    // that would just be the same nullifier twice) for two different
-    // commitments.
+    // Two proofs for two different commitments.
     let public_inputs_1 = vec![
         &env,
         BytesN::from_array(&env, &VALID_PUBLIC_INPUT),
@@ -538,14 +363,14 @@ fn verification_count_does_not_leak_across_distinct_commitments() {
     let public_inputs_2 = vec![
         &env,
         BytesN::from_array(&env, &VALID_PUBLIC_INPUT_2),
-        expiry_bytes(&env, 2000),
+        expiry_bytes(&env, u32::MAX),
     ];
 
     assert!(client.verify_proof(
         &caller,
-        &Bytes::from_array(&env, &VALID_PROOF_A),
-        &Bytes::from_array(&env, &VALID_PROOF_B),
-        &Bytes::from_array(&env, &VALID_PROOF_C),
+        &Bytes::from_array(&env, &VALID_PROOF_A_EXP_1000),
+        &Bytes::from_array(&env, &VALID_PROOF_B_EXP_1000),
+        &Bytes::from_array(&env, &VALID_PROOF_C_EXP_1000),
         &public_inputs_1,
     ));
     assert!(client.verify_proof(
@@ -566,7 +391,7 @@ fn verification_count_does_not_leak_across_distinct_commitments() {
 #[test]
 fn verification_count_does_not_increment_on_a_failed_verification() {
     let (env, _admin, client) = setup(10, 100);
-    let caller = Address::generate(&env);
+    let caller = caller_a(&env);
     let tampered = (-Bn254G1Affine::from_array(&env, &VALID_PROOF_A)).to_array();
 
     let result = client.verify_proof(
@@ -586,33 +411,21 @@ fn verification_count_does_not_increment_on_a_failed_verification() {
 fn verify_batch_increments_the_verification_count_for_each_item() {
     let (env, _admin, client) = setup(10, 100);
     env.ledger().with_mut(|li| li.sequence_number = 100);
-    let caller = Address::generate(&env);
+    let item = valid_batch_item(&env);
+    let item_1b = valid_batch_item_1b(&env);
 
-    // Two distinct proofs of the same statement -- not the same item
-    // cloned, which would replay-reject on the second occurrence.
-    let item = ProofItem {
-        proof_a: Bytes::from_array(&env, &VALID_PROOF_A),
-        proof_b: Bytes::from_array(&env, &VALID_PROOF_B),
-        proof_c: Bytes::from_array(&env, &VALID_PROOF_C),
-        public_inputs: public_inputs_with_expiry(&env, 1000),
-    };
-    let item_1b = ProofItem {
-        proof_a: Bytes::from_array(&env, &VALID_PROOF_A_1B),
-        proof_b: Bytes::from_array(&env, &VALID_PROOF_B_1B),
-        proof_c: Bytes::from_array(&env, &VALID_PROOF_C_1B),
-        public_inputs: public_inputs_with_expiry(&env, 1000),
-    };
+    client.verify_batch(&caller_a(&env), &vec![&env, item.clone(), item_1b.clone()]);
 
-    client.verify_batch(&caller, &vec![&env, item, item_1b]);
-
-    let commitment = compute_inputs_hash(&env, &public_inputs_with_expiry(&env, 1000));
-    assert_eq!(client.verification_count(&commitment), 2u64);
+    for item in [item, item_1b] {
+        let commitment = compute_inputs_hash(&env, &item.public_inputs);
+        assert_eq!(client.verification_count(&commitment), 1u64);
+    }
 }
 
 #[test]
 fn verification_count_lives_in_instance_storage() {
     let (env, _admin, client) = setup(10, 50);
-    let caller = Address::generate(&env);
+    let caller = caller_a(&env);
 
     assert!(call_valid(&env, &client, &caller));
 
@@ -628,7 +441,7 @@ fn verification_count_lives_in_instance_storage() {
 #[test]
 fn verification_count_persists_across_ledger_advances() {
     let (env, _admin, client) = setup(10, 50);
-    let caller = Address::generate(&env);
+    let caller = caller_a(&env);
 
     assert!(call_valid(&env, &client, &caller));
 
@@ -644,7 +457,7 @@ fn verification_count_persists_across_ledger_advances() {
 #[test]
 fn verification_count_is_not_refreshed_by_a_second_call() {
     let (env, _admin, client) = setup(10, 50);
-    let caller = Address::generate(&env);
+    let caller = caller_a(&env);
 
     assert!(call_valid(&env, &client, &caller));
 
@@ -653,10 +466,10 @@ fn verification_count_is_not_refreshed_by_a_second_call() {
     env.ledger().with_mut(|li| {
         li.sequence_number += 10;
     });
-    // A second, distinct proof of the same statement, not a replay --
+    // The same public inputs from another caller, not a replay --
     // the counter keeps accumulating across ledger advances rather than
     // resetting, which is what this test actually checks.
-    assert!(call_valid_1b(&env, &client, &caller));
+    assert!(call_valid_caller_b(&env, &client, &caller_b(&env)));
 
     assert_eq!(client.verification_count(&commitment), 2u64);
 }
@@ -670,7 +483,7 @@ fn call_count_key(env: &Env, caller: &Address, window_size: u32) -> DataKey {
 #[test]
 fn call_count_lives_in_temporary_storage_with_window_ttl() {
     let (env, _admin, client) = setup(10, 50);
-    let caller = Address::generate(&env);
+    let caller = caller_a(&env);
 
     assert!(call_valid(&env, &client, &caller));
 
@@ -686,7 +499,7 @@ fn call_count_lives_in_temporary_storage_with_window_ttl() {
 #[test]
 fn call_count_entry_is_evicted_once_its_ttl_expires() {
     let (env, _admin, client) = setup(10, 50);
-    let caller = Address::generate(&env);
+    let caller = caller_a(&env);
 
     assert!(call_valid(&env, &client, &caller));
 
@@ -712,7 +525,7 @@ fn call_count_entry_is_evicted_once_its_ttl_expires() {
 #[test]
 fn call_count_entry_survives_exactly_through_its_own_window() {
     let (env, _admin, client) = setup(10, 50);
-    let caller = Address::generate(&env);
+    let caller = caller_a(&env);
 
     assert!(call_valid(&env, &client, &caller));
 
@@ -737,7 +550,7 @@ fn call_count_entry_survives_exactly_through_its_own_window() {
 #[test]
 fn call_count_ttl_is_refreshed_by_a_second_call_in_the_same_window() {
     let (env, _admin, client) = setup(10, 50);
-    let caller = Address::generate(&env);
+    let caller = caller_a(&env);
 
     assert!(call_valid(&env, &client, &caller));
 
@@ -777,7 +590,7 @@ fn stale_instance_storage_call_count_entries_are_ignored() {
     // rate limit must not block a call the (correct) temporary-storage
     // counter would otherwise allow.
     let (env, _admin, client) = setup(1, 50);
-    let caller = Address::generate(&env);
+    let caller = caller_a(&env);
     let count_key = call_count_key(&env, &caller, 50);
 
     env.as_contract(&client.address, || {
@@ -855,13 +668,13 @@ fn call_count_storage_does_not_grow_unbounded_across_many_callers_and_windows() 
 #[test]
 fn separate_callers_have_independent_counters() {
     let (env, _admin, client) = setup(1, 100);
-    let alice = Address::generate(&env);
-    let bob = Address::generate(&env);
+    let alice = caller_a(&env);
+    let bob = caller_b(&env);
 
     // Two distinct proofs -- each caller's own call must succeed
     // independently, not just avoid a rate-limit collision.
     assert!(call_valid(&env, &client, &alice));
-    assert!(call_valid_1b(&env, &client, &bob));
+    assert!(call_valid_caller_b(&env, &client, &bob));
 }
 
 #[test]
@@ -874,7 +687,7 @@ fn admin_can_update_limits() {
     assert_eq!(limits.max_calls, 5);
     assert_eq!(limits.window_size, 50);
 
-    let caller = Address::generate(&env);
+    let caller = caller_a(&env);
     assert!(call_valid(&env, &client, &caller));
     assert!(call_valid_1b(&env, &client, &caller));
 }
@@ -935,13 +748,13 @@ fn get_config_reflects_allowlist_mode() {
 fn verify_proof_rejects_call_with_no_authorization() {
     let env = Env::default();
     let admin = Address::generate(&env);
-    let vk = poseidon_vk(&env);
+    let vk = fixture_vk(&env);
     let contract_id = env.register(
         VerifierContract,
         (admin, 10u32, 100u32, vk, DEFAULT_VK_UPDATE_DELAY),
     );
     let client = VerifierContractClient::new(&env, &contract_id);
-    let caller = Address::generate(&env);
+    let caller = caller_a(&env);
 
     call_valid(&env, &client, &caller);
 }
@@ -951,7 +764,7 @@ fn verify_proof_rejects_call_with_no_authorization() {
 fn set_limits_rejects_call_with_no_authorization() {
     let env = Env::default();
     let admin = Address::generate(&env);
-    let vk = poseidon_vk(&env);
+    let vk = fixture_vk(&env);
     let contract_id = env.register(
         VerifierContract,
         (admin, 10u32, 100u32, vk, DEFAULT_VK_UPDATE_DELAY),
@@ -965,7 +778,7 @@ fn set_limits_rejects_call_with_no_authorization() {
 fn disabled_mode_allows_anyone() {
     let (env, _admin, client) = setup(10, 100);
     env.ledger().with_mut(|li| li.sequence_number = 100);
-    let caller = Address::generate(&env);
+    let caller = caller_a(&env);
 
     assert!(!client.allowlist_enabled());
     assert!(call_valid(&env, &client, &caller));
@@ -975,7 +788,7 @@ fn disabled_mode_allows_anyone() {
 fn enabled_mode_blocks_unlisted_caller() {
     let (env, _admin, client) = setup(10, 100);
     env.ledger().with_mut(|li| li.sequence_number = 100);
-    let caller = Address::generate(&env);
+    let caller = caller_a(&env);
 
     client.set_allowlist_mode(&true);
     assert!(client.allowlist_enabled());
@@ -996,7 +809,7 @@ fn enabled_mode_blocks_unlisted_caller() {
 fn listed_caller_succeeds_when_allowlist_enabled() {
     let (env, _admin, client) = setup(10, 100);
     env.ledger().with_mut(|li| li.sequence_number = 100);
-    let caller = Address::generate(&env);
+    let caller = caller_a(&env);
 
     client.set_allowlist_mode(&true);
     client.add_to_allowlist(&caller);
@@ -1023,7 +836,7 @@ fn listed_caller_succeeds_when_allowlist_enabled() {
 fn set_allowlist_mode_rejects_call_with_no_authorization() {
     let env = Env::default();
     let admin = Address::generate(&env);
-    let vk = poseidon_vk(&env);
+    let vk = fixture_vk(&env);
     let contract_id = env.register(
         VerifierContract,
         (admin, 10u32, 100u32, vk, DEFAULT_VK_UPDATE_DELAY),
@@ -1038,7 +851,7 @@ fn set_allowlist_mode_rejects_call_with_no_authorization() {
 fn add_to_allowlist_rejects_call_with_no_authorization() {
     let env = Env::default();
     let admin = Address::generate(&env);
-    let vk = poseidon_vk(&env);
+    let vk = fixture_vk(&env);
     let contract_id = env.register(
         VerifierContract,
         (admin, 10u32, 100u32, vk, DEFAULT_VK_UPDATE_DELAY),
@@ -1054,7 +867,7 @@ fn add_to_allowlist_rejects_call_with_no_authorization() {
 fn remove_from_allowlist_rejects_call_with_no_authorization() {
     let env = Env::default();
     let admin = Address::generate(&env);
-    let vk = poseidon_vk(&env);
+    let vk = fixture_vk(&env);
     let contract_id = env.register(
         VerifierContract,
         (admin, 10u32, 100u32, vk, DEFAULT_VK_UPDATE_DELAY),
@@ -1076,7 +889,7 @@ fn is_paused_defaults_to_false() {
 fn verify_proof_blocked_when_paused() {
     let (env, _admin, client) = setup(10, 100);
     env.ledger().with_mut(|li| li.sequence_number = 100);
-    let caller = Address::generate(&env);
+    let caller = caller_a(&env);
 
     client.pause();
     assert!(client.is_paused());
@@ -1096,7 +909,7 @@ fn verify_proof_blocked_when_paused() {
 fn verify_batch_blocked_when_paused() {
     let (env, _admin, client) = setup(10, 100);
     env.ledger().with_mut(|li| li.sequence_number = 100);
-    let caller = Address::generate(&env);
+    let caller = caller_a(&env);
     let item = ProofItem {
         proof_a: Bytes::from_array(&env, &VALID_PROOF_A),
         proof_b: Bytes::from_array(&env, &VALID_PROOF_B),
@@ -1115,7 +928,7 @@ fn verify_batch_blocked_when_paused() {
 fn verify_proof_works_after_unpause() {
     let (env, _admin, client) = setup(10, 100);
     env.ledger().with_mut(|li| li.sequence_number = 100);
-    let caller = Address::generate(&env);
+    let caller = caller_a(&env);
 
     client.pause();
     client.unpause();
@@ -1142,7 +955,7 @@ fn get_config_reflects_paused_state() {
 fn pause_rejects_call_with_no_authorization() {
     let env = Env::default();
     let admin = Address::generate(&env);
-    let vk = poseidon_vk(&env);
+    let vk = fixture_vk(&env);
     let contract_id = env.register(
         VerifierContract,
         (admin, 10u32, 100u32, vk, DEFAULT_VK_UPDATE_DELAY),
@@ -1157,7 +970,7 @@ fn pause_rejects_call_with_no_authorization() {
 fn unpause_rejects_call_with_no_authorization() {
     let env = Env::default();
     let admin = Address::generate(&env);
-    let vk = poseidon_vk(&env);
+    let vk = fixture_vk(&env);
     let contract_id = env.register(
         VerifierContract,
         (admin, 10u32, 100u32, vk, DEFAULT_VK_UPDATE_DELAY),
@@ -1182,7 +995,7 @@ fn propose_vk_update_stores_pending_update_with_effective_ledger() {
 
     assert!(client.get_pending_vk_update().is_none());
 
-    client.propose_vk_update(&poseidon_vk(&env));
+    client.propose_vk_update(&fixture_vk(&env));
 
     let (_vk, effective_ledger) = client.get_pending_vk_update().unwrap();
     assert_eq!(effective_ledger, 100 + DEFAULT_VK_UPDATE_DELAY);
@@ -1192,7 +1005,7 @@ fn propose_vk_update_stores_pending_update_with_effective_ledger() {
 fn execute_vk_update_rejects_before_the_effective_ledger() {
     let (env, _admin, client) = setup(10, 100);
     env.ledger().with_mut(|li| li.sequence_number = 100);
-    client.propose_vk_update(&poseidon_vk(&env));
+    client.propose_vk_update(&fixture_vk(&env));
 
     env.ledger()
         .with_mut(|li| li.sequence_number = 100 + DEFAULT_VK_UPDATE_DELAY - 1);
@@ -1207,14 +1020,14 @@ fn execute_vk_update_rejects_before_the_effective_ledger() {
 fn execute_vk_update_succeeds_at_exactly_the_effective_ledger() {
     let (env, _admin, client) = setup(10, 100);
     env.ledger().with_mut(|li| li.sequence_number = 100);
-    client.propose_vk_update(&poseidon_vk(&env));
+    client.propose_vk_update(&fixture_vk(&env));
 
     env.ledger()
         .with_mut(|li| li.sequence_number = 100 + DEFAULT_VK_UPDATE_DELAY);
     client.execute_vk_update();
 
     assert!(client.get_pending_vk_update().is_none());
-    let caller = Address::generate(&env);
+    let caller = caller_a(&env);
     assert!(call_with_expiry(&env, &client, &caller, u32::MAX));
 }
 
@@ -1222,14 +1035,14 @@ fn execute_vk_update_succeeds_at_exactly_the_effective_ledger() {
 fn execute_vk_update_succeeds_after_the_effective_ledger() {
     let (env, _admin, client) = setup(10, 100);
     env.ledger().with_mut(|li| li.sequence_number = 100);
-    client.propose_vk_update(&poseidon_vk(&env));
+    client.propose_vk_update(&fixture_vk(&env));
 
     env.ledger()
         .with_mut(|li| li.sequence_number = 100 + DEFAULT_VK_UPDATE_DELAY + 10);
     client.execute_vk_update();
 
     assert!(client.get_pending_vk_update().is_none());
-    let caller = Address::generate(&env);
+    let caller = caller_a(&env);
     assert!(call_with_expiry(&env, &client, &caller, u32::MAX));
 }
 
@@ -1246,7 +1059,7 @@ fn execute_vk_update_rejects_when_nothing_is_pending() {
 fn execute_vk_update_is_permissionless() {
     let (env, _admin, client) = setup(10, 100);
     env.ledger().with_mut(|li| li.sequence_number = 100);
-    client.propose_vk_update(&poseidon_vk(&env));
+    client.propose_vk_update(&fixture_vk(&env));
     env.ledger()
         .with_mut(|li| li.sequence_number = 100 + DEFAULT_VK_UPDATE_DELAY);
 
@@ -1271,7 +1084,7 @@ fn propose_vk_update_rejects_wrong_ic_length() {
         beta: BytesN::from_array(&env, &VK_BETA_G2),
         gamma: BytesN::from_array(&env, &VK_GAMMA_G2),
         delta: BytesN::from_array(&env, &VK_DELTA_G2),
-        ic: vec![&env, BytesN::from_array(&env, &VK_IC0_G1)],
+        ic: vec![&env, BytesN::from_array(&env, &VK_IC_G1[0])],
     };
 
     let result = client.try_propose_vk_update(&bad_vk);
@@ -1284,27 +1097,106 @@ fn propose_vk_update_rejects_wrong_ic_length() {
 fn propose_vk_update_rejects_call_with_no_authorization() {
     let env = Env::default();
     let admin = Address::generate(&env);
-    let vk = poseidon_vk(&env);
+    let vk = fixture_vk(&env);
     let contract_id = env.register(
         VerifierContract,
         (admin, 10u32, 100u32, vk, DEFAULT_VK_UPDATE_DELAY),
     );
     let client = VerifierContractClient::new(&env, &contract_id);
 
-    client.propose_vk_update(&poseidon_vk(&env));
+    client.propose_vk_update(&fixture_vk(&env));
 }
 
-// Nullifier / replay-protection tests (zksoroban#11). VALID_PROOF_* and
-// VALID_PROOF_*_2 are two independently-generated, genuinely distinct
-// valid proofs for the same poseidon_preimage circuit and VK (secret = 1
-// and secret = 2 respectively) -- not the same proof submitted twice with
-// different framing.
+// Replay-protection tests. A nullifier covers what a proof proves (commitment,
+// caller and expiry), not the proof's own bytes.
+
+/// Sends a proof after `call_valid` already used the same statement. First
+/// checks that it verifies on a fresh contract, so the rejection can only come
+/// from the nullifier.
+fn assert_already_used(proof_a: &[u8; 64], proof_b: &[u8; 128], commitment: &[u8; 32]) {
+    for already_used in [false, true] {
+        let (env, _admin, client) = setup(10, 100);
+        let caller = caller_a(&env);
+        if already_used {
+            assert!(call_valid(&env, &client, &caller));
+        }
+
+        let result = client.try_verify_proof(
+            &caller,
+            &Bytes::from_array(&env, proof_a),
+            &Bytes::from_array(&env, proof_b),
+            &Bytes::from_array(&env, &VALID_PROOF_C),
+            &vec![
+                &env,
+                BytesN::from_array(&env, commitment),
+                expiry_bytes(&env, u32::MAX),
+            ],
+        );
+        let expected = if already_used {
+            Err(Ok(Error::AlreadyUsed))
+        } else {
+            Ok(Ok(true))
+        };
+        assert_eq!(result, expected);
+    }
+}
+
+#[test]
+fn altered_copy_of_a_used_proof_is_rejected() {
+    // Made without knowing the secret, see scripts/gen-verifier-fixtures.cjs.
+    assert_ne!(ALTERED_PROOF_A, VALID_PROOF_A);
+    assert_already_used(&ALTERED_PROOF_A, &ALTERED_PROOF_B, &VALID_PUBLIC_INPUT);
+}
+
+#[test]
+fn same_commitment_written_differently_is_rejected() {
+    // commitment + r is the same field element as commitment.
+    const FIELD_MODULUS: [u8; 32] = [
+        0x30, 0x64, 0x4e, 0x72, 0xe1, 0x31, 0xa0, 0x29, 0xb8, 0x50, 0x45, 0xb6, 0x81, 0x81, 0x58,
+        0x5d, 0x28, 0x33, 0xe8, 0x48, 0x79, 0xb9, 0x70, 0x91, 0x43, 0xe1, 0xf5, 0x93, 0xf0, 0x00,
+        0x00, 0x01,
+    ];
+    let mut aliased = [0u8; 32];
+    let mut carry = 0u16;
+    for i in (0..32).rev() {
+        let sum = VALID_PUBLIC_INPUT[i] as u16 + FIELD_MODULUS[i] as u16 + carry;
+        aliased[i] = sum as u8;
+        carry = sum >> 8;
+    }
+    assert_eq!(carry, 0);
+
+    assert_already_used(&VALID_PROOF_A, &VALID_PROOF_B, &aliased);
+}
+
+#[test]
+fn proof_does_not_work_for_another_caller() {
+    let (env, _admin, client) = setup(10, 100);
+
+    // Someone copying the proof can't use it, before or after its owner does,
+    // and trying doesn't use it up.
+    assert!(!call_valid(&env, &client, &caller_b(&env)));
+    assert!(call_valid(&env, &client, &caller_a(&env)));
+    assert!(!call_valid(&env, &client, &caller_b(&env)));
+}
+
+#[test]
+fn proof_does_not_work_with_another_expiry() {
+    let (env, _admin, client) = setup(10, 100);
+
+    assert!(!client.verify_proof(
+        &caller_a(&env),
+        &Bytes::from_array(&env, &VALID_PROOF_A_EXP_1000),
+        &Bytes::from_array(&env, &VALID_PROOF_B_EXP_1000),
+        &Bytes::from_array(&env, &VALID_PROOF_C_EXP_1000),
+        &public_inputs_with_expiry(&env, 5000),
+    ));
+}
 
 #[test]
 fn fresh_proof_is_accepted_and_replay_is_rejected() {
     let (env, _admin, client) = setup(10, 100);
     env.ledger().with_mut(|li| li.sequence_number = 100);
-    let caller = Address::generate(&env);
+    let caller = caller_a(&env);
 
     assert!(call_valid(&env, &client, &caller));
 
@@ -1320,32 +1212,10 @@ fn fresh_proof_is_accepted_and_replay_is_rejected() {
 }
 
 #[test]
-fn replay_is_rejected_even_from_a_different_caller() {
-    // The nullifier is derived from the proof itself, not the caller --
-    // it isn't a per-caller allowance, it's "this proof, once, ever."
-    let (env, _admin, client) = setup(10, 100);
-    env.ledger().with_mut(|li| li.sequence_number = 100);
-    let first_caller = Address::generate(&env);
-    let second_caller = Address::generate(&env);
-
-    assert!(call_valid(&env, &client, &first_caller));
-
-    let result = client.try_verify_proof(
-        &second_caller,
-        &Bytes::from_array(&env, &VALID_PROOF_A),
-        &Bytes::from_array(&env, &VALID_PROOF_B),
-        &Bytes::from_array(&env, &VALID_PROOF_C),
-        &public_inputs_with_expiry(&env, u32::MAX),
-    );
-
-    assert_eq!(result, Err(Ok(Error::AlreadyUsed)));
-}
-
-#[test]
 fn two_different_valid_proofs_both_succeed_independently() {
     let (env, _admin, client) = setup(10, 100);
     env.ledger().with_mut(|li| li.sequence_number = 100);
-    let caller = Address::generate(&env);
+    let caller = caller_a(&env);
 
     // Two proofs of two entirely different statements (different
     // secrets, different commitments), not just different randomness
@@ -1362,7 +1232,7 @@ fn nullifier_check_runs_before_the_pairing_check_so_a_replay_does_not_re_verify(
     // Ok(true) a second time.
     let (env, _admin, client) = setup(10, 100);
     env.ledger().with_mut(|li| li.sequence_number = 100);
-    let caller = Address::generate(&env);
+    let caller = caller_a(&env);
 
     let first = client.try_verify_proof(
         &caller,
@@ -1387,7 +1257,7 @@ fn nullifier_check_runs_before_the_pairing_check_so_a_replay_does_not_re_verify(
 fn replay_via_verify_batch_is_also_rejected() {
     let (env, _admin, client) = setup(10, 100);
     env.ledger().with_mut(|li| li.sequence_number = 100);
-    let caller = Address::generate(&env);
+    let caller = caller_a(&env);
 
     assert!(call_valid(&env, &client, &caller));
 
@@ -1449,14 +1319,14 @@ fn assert_single_verification_event(
 fn verify_proof_emits_event_on_pairing_success() {
     let (env, _admin, client) = setup(10, 100);
     env.ledger().with_mut(|li| li.sequence_number = 100);
-    let caller = Address::generate(&env);
+    let caller = caller_a(&env);
     let public_inputs = public_inputs_with_expiry(&env, 1000);
 
     let result = client.verify_proof(
         &caller,
-        &Bytes::from_array(&env, &VALID_PROOF_A),
-        &Bytes::from_array(&env, &VALID_PROOF_B),
-        &Bytes::from_array(&env, &VALID_PROOF_C),
+        &Bytes::from_array(&env, &VALID_PROOF_A_EXP_1000),
+        &Bytes::from_array(&env, &VALID_PROOF_B_EXP_1000),
+        &Bytes::from_array(&env, &VALID_PROOF_C_EXP_1000),
         &public_inputs,
     );
     assert!(result);
@@ -1468,15 +1338,15 @@ fn verify_proof_emits_event_on_pairing_success() {
 fn verify_proof_emits_event_on_pairing_failure() {
     let (env, _admin, client) = setup(10, 100);
     env.ledger().with_mut(|li| li.sequence_number = 100);
-    let caller = Address::generate(&env);
-    let tampered = (-Bn254G1Affine::from_array(&env, &VALID_PROOF_A)).to_array();
+    let caller = caller_a(&env);
+    let tampered = (-Bn254G1Affine::from_array(&env, &VALID_PROOF_A_EXP_1000)).to_array();
     let public_inputs = public_inputs_with_expiry(&env, 1000);
 
     let result = client.verify_proof(
         &caller,
         &Bytes::from_array(&env, &tampered),
-        &Bytes::from_array(&env, &VALID_PROOF_B),
-        &Bytes::from_array(&env, &VALID_PROOF_C),
+        &Bytes::from_array(&env, &VALID_PROOF_B_EXP_1000),
+        &Bytes::from_array(&env, &VALID_PROOF_C_EXP_1000),
         &public_inputs,
     );
     assert!(!result);
@@ -1487,7 +1357,7 @@ fn verify_proof_emits_event_on_pairing_failure() {
 #[test]
 fn verify_proof_emits_event_on_wrong_public_input_count() {
     let (env, _admin, client) = setup(10, 100);
-    let caller = Address::generate(&env);
+    let caller = caller_a(&env);
     let only_commitment = vec![&env, BytesN::from_array(&env, &VALID_PUBLIC_INPUT)];
 
     let result = client.verify_proof(
@@ -1506,7 +1376,7 @@ fn verify_proof_emits_event_on_wrong_public_input_count() {
 fn verify_proof_emits_no_event_on_err_rejection() {
     let (env, _admin, client) = setup(10, 100);
     env.ledger().with_mut(|li| li.sequence_number = 100);
-    let caller = Address::generate(&env);
+    let caller = caller_a(&env);
 
     client.set_allowlist_mode(&true);
 
@@ -1638,14 +1508,14 @@ fn valid_batch_item(env: &Env) -> ProofItem {
     }
 }
 
-/// Same commitment as `valid_batch_item`, but VALID_PROOF_*_1B's distinct
-/// proof bytes -- its own nullifier, not a replay of `valid_batch_item`'s.
+/// Same commitment as `valid_batch_item`, but proven for a different expiry,
+/// so it isn't a replay.
 fn valid_batch_item_1b(env: &Env) -> ProofItem {
     ProofItem {
         proof_a: Bytes::from_array(env, &VALID_PROOF_A_1B),
         proof_b: Bytes::from_array(env, &VALID_PROOF_B_1B),
         proof_c: Bytes::from_array(env, &VALID_PROOF_C_1B),
-        public_inputs: public_inputs_with_expiry(env, u32::MAX),
+        public_inputs: public_inputs_with_expiry(env, u32::MAX - 1),
     }
 }
 
@@ -1653,7 +1523,7 @@ fn valid_batch_item_1b(env: &Env) -> ProofItem {
 fn verify_batch_returns_results_in_order() {
     let (env, _admin, client) = setup(10, 100);
     env.ledger().with_mut(|li| li.sequence_number = 100);
-    let caller = Address::generate(&env);
+    let caller = caller_a(&env);
     let tampered = (-Bn254G1Affine::from_array(&env, &VALID_PROOF_A)).to_array();
 
     let valid = valid_batch_item(&env);
@@ -1673,7 +1543,7 @@ fn verify_batch_returns_results_in_order() {
 #[test]
 fn verify_batch_applies_rate_limit_within_batch() {
     let (env, _admin, client) = setup(2, 100);
-    let caller = Address::generate(&env);
+    let caller = caller_a(&env);
     let item = valid_batch_item(&env);
     let item_1b = valid_batch_item_1b(&env);
 
@@ -1690,7 +1560,7 @@ fn verify_batch_applies_rate_limit_within_batch() {
 fn verify_batch_applies_allowlist_per_proof() {
     let (env, _admin, client) = setup(10, 100);
     env.ledger().with_mut(|li| li.sequence_number = 100);
-    let caller = Address::generate(&env);
+    let caller = caller_a(&env);
     client.set_allowlist_mode(&true);
     let item = valid_batch_item(&env);
 
@@ -1703,7 +1573,7 @@ fn verify_batch_applies_allowlist_per_proof() {
 fn verify_batch_emits_one_event_per_item_in_order() {
     let (env, _admin, client) = setup(10, 100);
     env.ledger().with_mut(|li| li.sequence_number = 100);
-    let caller = Address::generate(&env);
+    let caller = caller_a(&env);
     let tampered = (-Bn254G1Affine::from_array(&env, &VALID_PROOF_A)).to_array();
 
     let valid = valid_batch_item(&env);
@@ -1751,7 +1621,7 @@ fn verify_batch_emits_event_even_on_err_rejection() {
     // unlike verify_proof_emits_no_event_on_err_rejection above.
     let (env, _admin, client) = setup(10, 100);
     env.ledger().with_mut(|li| li.sequence_number = 100);
-    let caller = Address::generate(&env);
+    let caller = caller_a(&env);
     client.set_allowlist_mode(&true);
     let item = valid_batch_item(&env);
 
@@ -1764,7 +1634,7 @@ fn verify_batch_emits_event_even_on_err_rejection() {
 #[test]
 fn verify_batch_empty_returns_empty() {
     let (env, _admin, client) = setup(10, 100);
-    let caller = Address::generate(&env);
+    let caller = caller_a(&env);
 
     let results = client.verify_batch(&caller, &Vec::new(&env));
     assert!(results.is_empty());
@@ -1775,13 +1645,13 @@ fn verify_batch_empty_returns_empty() {
 fn verify_batch_rejects_call_with_no_authorization() {
     let env = Env::default();
     let admin = Address::generate(&env);
-    let vk = poseidon_vk(&env);
+    let vk = fixture_vk(&env);
     let contract_id = env.register(
         VerifierContract,
         (admin, 10u32, 100u32, vk, DEFAULT_VK_UPDATE_DELAY),
     );
     let client = VerifierContractClient::new(&env, &contract_id);
-    let caller = Address::generate(&env);
+    let caller = caller_a(&env);
 
     client.verify_batch(&caller, &Vec::new(&env));
 }
@@ -1865,7 +1735,7 @@ fn verify_fixture(
 #[test]
 fn storage_entry_count_within_baseline() {
     let (env, _admin, client) = setup(10, 100);
-    let caller = Address::generate(&env);
+    let caller = caller_a(&env);
 
     assert!(call_valid(&env, &client, &caller));
     assert!(call_valid_1b(&env, &client, &caller));

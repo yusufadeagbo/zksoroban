@@ -16,8 +16,16 @@
  */
 
 import { Keypair, rpc } from "@stellar/stellar-sdk";
-import { formatProof, verifyOnChain, TESTNET } from "../sdk/dist/index.mjs";
+import {
+  callerInput,
+  formatBoundProof,
+  poseidon,
+  verifyOnChain,
+  TESTNET
+} from "../sdk/dist/index.mjs";
+import * as snarkjs from "snarkjs";
 import * as fs from "node:fs";
+import { fileURLToPath } from "node:url";
 
 const secretKey = process.env.SOROBAN_SECRET_KEY;
 const contractId = process.env.SOROBAN_VERIFIER_CONTRACT_ID;
@@ -38,58 +46,35 @@ if (!contractId) {
 const keypair = Keypair.fromSecret(secretKey);
 const server = new rpc.Server(rpcUrl);
 
-// Reference proof + public signal from the repo's test fixtures.
-const VALID_PROOF_A_HEX =
-  "1c9f4896deda7ee2355d0450495c287824c2d7a7273526cb4e379a2bb7331bef2774e1ccdf712d4b913fa2fb73a9e9d3c411325f0a606457672dde2e164feccf";
-const VALID_PROOF_B_HEX =
-  "012a0542a3eb25f9dd3b1c1a1c8dde882c7d39cdaeab789ed7052598802f6db30ac39707cbd15b1dd86963d88639f9263f1c3d10edb06a3b6a7f8496adf91827252a07f51df2b1b6aa65162f17933bfaa2245f427a024b1abc76654a2fc1ffa80b743e4f2c12b5c36eff491f6343c52b1d979dd222f786261f170403314d1b0d";
-const VALID_PROOF_C_HEX =
-  "11c9db1a44293dd937839d0b271f95fbe7ac78df2331560beed6a29803aac9190c3780eb59106c3791d39969fca352f41f146690cda50d1c3c80c5def64501de";
-const VALID_PUBLIC_INPUT_HEX =
-  "29176100eaa962bdc1fe6c654d6a3c130e96a4d1168b33848b897dc502820133";
-
-function hexToBigInt(hex) {
-  return BigInt("0x" + hex);
+// Each proof works once, for one account, so every call needs its own.
+const circuitDir = fileURLToPath(new URL("../circuits/bound_preimage", import.meta.url));
+const wasmPath = `${circuitDir}/build/circuit_js/circuit.wasm`;
+if (!fs.existsSync(wasmPath)) {
+  console.error("Compile circuits/bound_preimage first, see its README");
+  process.exit(1);
 }
 
-function g1FromHex(hex) {
-  return [
-    hexToBigInt(hex.slice(0, 64)).toString(),
-    hexToBigInt(hex.slice(64, 128)).toString(),
-    "1"
-  ];
+async function proveFresh(secret, expiryLedger) {
+  const { proof, publicSignals } = await snarkjs.groth16.fullProve(
+    {
+      secret: secret.toString(),
+      commitment: poseidon([secret]).toString(),
+      caller: callerInput(keypair.publicKey()).toString(),
+      expiry_ledger: expiryLedger.toString()
+    },
+    wasmPath,
+    `${circuitDir}/setup/circuit.zkey`
+  );
+  return formatBoundProof(proof, publicSignals);
 }
-
-function g2FromHex(hex) {
-  return [
-    [
-      hexToBigInt(hex.slice(64, 128)).toString(),
-      hexToBigInt(hex.slice(0, 64)).toString()
-    ],
-    [
-      hexToBigInt(hex.slice(192, 256)).toString(),
-      hexToBigInt(hex.slice(128, 192)).toString()
-    ],
-    ["1", "0"]
-  ];
-}
-
-const VALID_SNARKJS_PROOF = {
-  pi_a: g1FromHex(VALID_PROOF_A_HEX),
-  pi_b: g2FromHex(VALID_PROOF_B_HEX),
-  pi_c: g1FromHex(VALID_PROOF_C_HEX),
-  protocol: "groth16"
-};
-
-const VALID_PUBLIC_SIGNALS = [hexToBigInt(VALID_PUBLIC_INPUT_HEX).toString()];
 
 const results = [];
 for (let i = 0; i < n; i++) {
   // Fetch a fresh expiry ledger each iteration so proofs don't expire mid-benchmark.
-  const { sequence } = await server.getLatestLedger();
-  const expiryLedger = sequence + 10000;
+  const { latestLedger } = await server.getHealth();
+  const expiryLedger = latestLedger + 10000;
 
-  const calldata = formatProof(VALID_SNARKJS_PROOF, VALID_PUBLIC_SIGNALS, expiryLedger);
+  const calldata = await proveFresh(BigInt(i + 1), expiryLedger);
 
   const start = Date.now();
   const result = await verifyOnChain({
@@ -140,3 +125,4 @@ console.log(`  median (p50):     ${percentile(fees, 0.5)}`);
 console.log(`  p95:              ${percentile(fees, 0.95)}`);
 console.log(`  max:              ${fees[fees.length - 1]}`);
 console.log(`\nResults written to ${outputCsvPath}`);
+process.exit(0); // snarkjs keeps its worker threads open

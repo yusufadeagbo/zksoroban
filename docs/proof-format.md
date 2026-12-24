@@ -85,12 +85,6 @@ proofA = be32(pi_a[0]) || be32(pi_a[1])
 proofC = be32(pi_c[0]) || be32(pi_c[1])
 ```
 
-`proofA`'s replay-nullifier ([zksoroban#11](https://github.com/yusufadeagbo/zksoroban/issues/11))
-is `sha256(proofA)` — since `proofA` already *is* `x || y` per this
-encoding, that's the same thing as hashing the two coordinates
-concatenated, with nothing extra to split out. See
-`docs/architecture.md`'s "Nullifier Registry" section.
-
 ## G2 Encoding
 
 The subtle part is G2.
@@ -162,7 +156,7 @@ its byte encoding is:
 
 ## Expiry Ledger (required public input)
 
-To limit replay, every submission carries a proof expiry as a second public input:
+Every submission carries the ledger the proof expires at:
 
 ```text
 public_inputs[1] = expiry_ledger
@@ -176,11 +170,7 @@ env.ledger().sequence() <= expiry_ledger
 
 If the current ledger sequence is **greater than** `expiry_ledger`, the contract returns `Err(ProofExpired)`. A proof whose `expiry_ledger` equals the current sequence is still valid (the boundary is inclusive). The high 28 bytes must be zero; otherwise the contract treats the encoding as invalid and returns `Ok(false)`.
 
-The SDK appends this field when `formatProof` is given an `expiryLedger` argument:
-
-```ts
-formatProof(proof, publicSignals, expiryLedger)
-```
+The value must be the `expiry_ledger` the proof was made with. The SDK's `formatBoundProof` takes it from the proof's public signals.
 
 For example, `expiryLedger = 1000` encodes as:
 
@@ -188,7 +178,15 @@ For example, `expiryLedger = 1000` encodes as:
 00000000000000000000000000000000000000000000000000000000000003e8
 ```
 
-Note that `expiry_ledger` is checked by the contract but is not bound into the Groth16 circuit (the reference circuit has a single commitment public input). It limits the replay window but does not cryptographically bind the expiry to the proof; an end-to-end binding would require a circuit that commits to the expiry.
+## Caller (not sent)
+
+`circuits/bound_preimage` has three public inputs: commitment, caller and expiry ledger. The caller is not in `public_inputs`, because the contract works it out from the address that authorized the call:
+
+```text
+caller = sha256(XDR of the address as an ScVal), with the top 3 bits cleared
+```
+
+Clearing three bits keeps the value below the BN254 field modulus. The SDK's `callerInput(address)` returns the same number for use as the circuit input.
 
 ## Size Summary
 
@@ -413,12 +411,12 @@ The contract parses:
 - `proof_a` into `Bn254G1Affine`
 - `proof_b` into `Bn254G2Affine`
 - `proof_c` into `Bn254G1Affine`
-- `public_inputs[0]` into `Fr`
+- `public_inputs[0]` and `public_inputs[1]` into `Fr`
 
 It then computes:
 
 ```text
-vk_x = IC[0] + IC[1] * public_input
+vk_x = IC[0] + IC[1] * commitment + IC[2] * caller + IC[3] * expiry_ledger
 ```
 
 and checks the Groth16 pairing equation with the hardcoded verifying key constants.

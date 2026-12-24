@@ -2,7 +2,7 @@
 
 How to deploy your own copy of `contracts/verifier`, check that it works, and recover if something goes wrong. It uses Testnet first, then lists what changes on Mainnet.
 
-Run every command from the repository root, in the same terminal. The commands were tested on Testnet with Stellar CLI 25.2.0, snarkjs 0.7.6 and circom 2.2.3, before the contracts moved to `soroban-sdk` 30. IDs, hashes and ledger numbers will be different for you.
+Run every command from the repository root, in the same terminal. The commands were tested on Testnet with Stellar CLI 25.2.0, snarkjs 0.7.6 and circom 2.2.3, before the contracts moved to `soroban-sdk` 30. The deployment and a proof like the smoke test's were checked again with Stellar CLI 30.1.0. IDs, hashes and ledger numbers will be different for you.
 
 `contracts/verifier` checks proofs for one circuit. If you need several circuits, use `contracts/registry` instead: see [multi-circuit.md](multi-circuit.md).
 
@@ -39,15 +39,15 @@ It ends with `✅ Build Complete`, and the contract is at `contracts/verifier/ta
 
 ### Get the verifying key bytes
 
-The contract needs the circuit's verifying key when it is created. snarkjs writes it as decimal numbers in `circuits/poseidon_preimage/setup/verification_key.json`, and the contract wants raw bytes. The SDK's `formatVerifyingKey` converts it:
+The contract needs the circuit's verifying key when it is created. snarkjs writes it as decimal numbers in `circuits/bound_preimage/setup/verification_key.json`, and the contract wants raw bytes. The SDK's `formatVerifyingKey` converts it:
 
 ```bash
-mkdir -p circuits/poseidon_preimage/build
+mkdir -p circuits/bound_preimage/build
 node -e '
 const fs = require("node:fs");
 const { formatVerifyingKey } = require("./sdk/dist/cjs/index.js");
 
-const dir = "circuits/poseidon_preimage";
+const dir = "circuits/bound_preimage";
 const vk = JSON.parse(fs.readFileSync(`${dir}/setup/verification_key.json`, "utf8"));
 const { alpha, beta, gamma, delta, ic } = formatVerifyingKey(vk);
 const hex = (bytes) => bytes.toString("hex");
@@ -60,10 +60,10 @@ console.log(`ic points: ${ic.length}`);
 ```
 
 ```text
-ic points: 2
+ic points: 4
 ```
 
-It must be 2. This contract only accepts circuits with one public input, plus the expiry ledger it handles itself.
+It must be 4: one for each of the circuit's three public inputs (commitment, caller and expiry ledger), plus one. This contract only accepts circuits with those inputs, in that order.
 
 ## Deploy to Testnet
 
@@ -79,7 +79,7 @@ stellar contract deploy \
   --admin deployer \
   --max_calls 10 \
   --window_size 100 \
-  --vk-file-path circuits/poseidon_preimage/build/vk.json \
+  --vk-file-path circuits/bound_preimage/build/vk.json \
   --vk_update_delay 17280
 ```
 
@@ -119,8 +119,8 @@ Check that the code on the network is the code you built. The two hashes must ma
 
 ```bash
 stellar contract fetch --id zk-verifier --network testnet \
-  --out-file circuits/poseidon_preimage/build/onchain.wasm
-sha256sum circuits/poseidon_preimage/build/onchain.wasm \
+  --out-file circuits/bound_preimage/build/onchain.wasm
+sha256sum circuits/bound_preimage/build/onchain.wasm \
   contracts/verifier/target/wasm32v1-none/release/zksoroban_verifier.wasm
 ```
 
@@ -128,17 +128,14 @@ On macOS, use `shasum -a 256` instead of `sha256sum`.
 
 ## Smoke Test
 
-Make a proof with the reference circuit:
+Compile the circuit:
 
 ```bash
-cd circuits/poseidon_preimage
-circom circuit.circom --r1cs --wasm --sym -o build -l ../../node_modules
-npx snarkjs groth16 fullprove input_example.json build/circuit_js/circuit.wasm \
-  setup/circuit.zkey build/proof.json build/public.json
-cd ../..
+circom circuits/bound_preimage/circuit.circom --r1cs --wasm --sym \
+  -o circuits/bound_preimage/build -l node_modules
 ```
 
-Convert it for the contract. The proof also needs an expiry ledger, set here to 1000 ledgers from now (about 80 minutes):
+Make a proof and convert it for the contract. A proof only works for the account it names, until the ledger it names. Here that's `deployer`, for the next 1000 ledgers (about 80 minutes):
 
 ```bash
 LEDGER=$(stellar ledger latest --network testnet --output json \
@@ -146,22 +143,32 @@ LEDGER=$(stellar ledger latest --network testnet --output json \
 
 node -e '
 const fs = require("node:fs");
-const { formatProof } = require("./sdk/dist/cjs/index.js");
+const snarkjs = require("snarkjs");
+const { callerInput, formatBoundProof, poseidon } = require("./sdk/dist/cjs/index.js");
 
-const dir = "circuits/poseidon_preimage/build";
-const read = (name) => JSON.parse(fs.readFileSync(`${dir}/${name}`, "utf8"));
-const calldata = formatProof(read("proof.json"), read("public.json"), Number(process.argv[1]) + 1000);
+const [address, ledger] = process.argv.slice(1);
+const dir = "circuits/bound_preimage";
+const secret = 12345n;
 const hex = (bytes) => bytes.toString("hex");
 
-fs.writeFileSync(`${dir}/calldata.env`, `
+snarkjs.groth16.fullProve({
+  secret: secret.toString(),
+  commitment: poseidon([secret]).toString(),
+  caller: callerInput(address).toString(),
+  expiry_ledger: String(Number(ledger) + 1000)
+}, `${dir}/build/circuit_js/circuit.wasm`, `${dir}/setup/circuit.zkey`).then(({ proof, publicSignals }) => {
+  const calldata = formatBoundProof(proof, publicSignals, address);
+  fs.writeFileSync(`${dir}/build/calldata.env`, `
 PROOF_A=${hex(calldata.proofA)}
 PROOF_B=${hex(calldata.proofB)}
 PROOF_C=${hex(calldata.proofC)}
 PUBLIC_INPUTS='"'"'${JSON.stringify(calldata.publicInputs.map(hex))}'"'"'
 `);
-' "$LEDGER"
+  process.exit(0);
+});
+' "$(stellar keys address deployer)" "$LEDGER"
 
-. circuits/poseidon_preimage/build/calldata.env
+. circuits/bound_preimage/build/calldata.env
 ```
 
 Submit it:
@@ -190,10 +197,10 @@ If you saw `true` and then `#11`, the deployment works.
 | Error | Meaning |
 |---|---|
 | `#2` | Too many calls in this window. Wait, or raise the limit |
-| `#4` | The proof expired. Repeat the conversion step with a new ledger |
+| `#4` | The proof expired. Make a new one |
 | `#8` | The contract is paused |
 | `#11` | This proof was already used |
-| Result is `false` | The proof doesn't match the verifying key or the public inputs |
+| Result is `false` | The proof doesn't match the verifying key, the caller or the public inputs |
 
 The full list is in `contracts/verifier-interface/src/lib.rs`.
 
@@ -207,7 +214,7 @@ There is nothing to undo. Deployment and initialization succeed or fail together
 ❌ error: transaction simulation failed: HostError: Error(Context, InvalidAction)
 ```
 
-The code itself may already have been uploaded, in a separate transaction before this one. That's harmless, and the next attempt reuses it. Fix the argument and run the deploy command again. The usual causes are `window_size` being 0 and a verifying key that doesn't have exactly 2 `ic` points.
+The code itself may already have been uploaded, in a separate transaction before this one. That's harmless, and the next attempt reuses it. Fix the argument and run the deploy command again. The usual causes are `window_size` being 0 and a verifying key that doesn't have exactly 4 `ic` points.
 
 ### It deployed with wrong settings
 
@@ -231,7 +238,7 @@ stellar contract invoke --id zk-verifier --source-account deployer --network tes
 
 ```bash
 stellar contract invoke --id zk-verifier --source-account deployer --network testnet \
-  -- propose_vk_update --vk-file-path circuits/poseidon_preimage/build/vk.json
+  -- propose_vk_update --vk-file-path circuits/bound_preimage/build/vk.json
 ```
 
 Once the delay has passed, anyone can apply it:

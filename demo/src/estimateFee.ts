@@ -15,9 +15,16 @@
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 
-import { Keypair } from "@stellar/stellar-sdk";
+import { Keypair, rpc } from "@stellar/stellar-sdk";
 
-import { ProofBundle, TESTNET, estimateVerifyFee, poseidon, verifyOnChain } from "@zksoroban/sdk";
+import {
+  ProofBundle,
+  TESTNET,
+  callerInput,
+  estimateVerifyFee,
+  poseidon,
+  verifyOnChain
+} from "@zksoroban/sdk";
 import * as snarkjs from "snarkjs";
 
 function requireEnv(name: string): string {
@@ -36,8 +43,9 @@ function randomSecret(): bigint {
 async function main(): Promise<void> {
   const secretKey = requireEnv("SOROBAN_SECRET_KEY");
   const keypair = Keypair.fromSecret(secretKey);
+  const network = { ...TESTNET, contractId: requireEnv("SOROBAN_VERIFIER_CONTRACT_ID") };
 
-  const circuitDir = path.resolve(__dirname, "../../circuits/poseidon_preimage");
+  const circuitDir = path.resolve(__dirname, "../../circuits/bound_preimage");
   const wasmPath = path.join(circuitDir, "build/circuit_js/circuit.wasm");
   const zkeyPath = path.join(circuitDir, "setup/circuit.zkey");
 
@@ -46,10 +54,19 @@ async function main(): Promise<void> {
 
   console.log(`secret: ${secret.toString()}`);
   console.log(`commitment: ${commitment.toString()}`);
+  // The proof only works for this account, until this ledger (about 80 minutes).
+  const { latestLedger } = await new rpc.Server(network.rpcUrl).getHealth();
+  const expiryLedger = latestLedger + 1000;
+
   console.log("generating proof...");
 
   const { proof, publicSignals } = await snarkjs.groth16.fullProve(
-    { secret: secret.toString(), commitment: commitment.toString() },
+    {
+      secret: secret.toString(),
+      commitment: commitment.toString(),
+      caller: callerInput(keypair.publicKey()).toString(),
+      expiry_ledger: expiryLedger.toString()
+    },
     wasmPath,
     zkeyPath
   );
@@ -57,12 +74,12 @@ async function main(): Promise<void> {
   const bundle: ProofBundle = {
     proof,
     publicSignals,
-    circuit: "poseidon_preimage",
+    circuit: "bound_preimage",
     generatedAt: new Date().toISOString(),
     networkPassphrase: TESTNET.networkPassphrase
   };
 
-  const opts = { network: TESTNET, keypair, bundle };
+  const opts = { network, keypair, bundle };
 
   console.log("\n=== Step 1: estimate the fee (simulateTransaction — nothing submitted) ===");
   const { stroops, xlm } = await estimateVerifyFee(opts);

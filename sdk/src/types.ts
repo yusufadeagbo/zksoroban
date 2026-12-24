@@ -212,7 +212,9 @@ export const LOCAL: NetworkConfig = {
 export interface VerifyOptions {
   network: NetworkConfig;
   keypair: Keypair;
+  /** Raw contract arguments, sent as given — see `formatBoundProof`. */
   calldata?: SorobanProofCalldata;
+  /** A `circuits/bound_preimage` proof made for `keypair`'s address. */
   bundle?: ProofBundle;
   /**
    * Optional retry policy for transient RPC failures. Omit for the
@@ -278,8 +280,8 @@ export interface VerifyViaRegistryOptions {
  */
 export interface VerifierBatchItem {
   proof: SnarkjsProof;
+  /** `[commitment, caller, expiryLedger]` from `circuits/bound_preimage`. */
   publicSignals: string[];
-  expiryLedger?: number;
 }
 
 /**
