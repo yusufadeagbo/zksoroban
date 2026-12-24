@@ -252,6 +252,14 @@ Export the secret key `estimateFee.ts` reads (`stellar keys show demo-key` print
 export SOROBAN_SECRET_KEY=S<your-secret-key>
 ```
 
+It also needs your own `contracts/verifier`, deployed with [docs/deployment.md](deployment.md), and its circuit compiled:
+
+```bash
+export SOROBAN_VERIFIER_CONTRACT_ID=C<your-contract-id>
+circom circuits/bound_preimage/circuit.circom --r1cs --wasm --sym \
+  -o circuits/bound_preimage/build -l node_modules
+```
+
 Run it:
 
 ```bash

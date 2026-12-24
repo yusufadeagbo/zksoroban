@@ -18,6 +18,9 @@ sense.
 
 ### Added
 
+- **circuits**: `bound_preimage`, a preimage proof tied to one caller and one
+  expiry ledger.
+- **sdk**: `callerInput` and `formatBoundProof` for `contracts/verifier` proofs.
 - **contracts**: storage entry regression test for `contracts/verifier`,
   checked against `contracts/verifier/storage-baseline.json`, plus a
   storage schema table in `docs/architecture.md`.
@@ -146,6 +149,11 @@ sense.
 
 ### Changed
 
+- **contracts, sdk, BREAKING**: `contracts/verifier` now takes proofs from
+  `circuits/bound_preimage`, which name the caller and expiry ledger. It needs
+  a verifying key with 4 `ic` points. In the SDK, `bundle` and
+  `verifyBatchOnChain` items carry `[commitment, caller, expiryLedger]`, and
+  batch items no longer take `expiryLedger`.
 - **contracts**: all four packages use `soroban-sdk` 30.1.0. Build them with
   `stellar contract build` from Stellar CLI 30 or later, not plain `cargo build`.
 - **deps**: `snarkjs` 0.8.1 in the demo and `ffjavascript` 0.4.0 in the SDK.
@@ -179,6 +187,8 @@ sense.
 
 ### Fixed
 
+- **sdk**: `verifyOnChain` and `estimateVerifyFee` with a `bundle` never sent
+  the expiry, so `contracts/verifier` always returned `false`.
 - **sdk**: runtime validation now accepts hex-encoded public signals,
   not only decimal (#160).
 - **sdk**: an off-by-one in the public-input field-element bound check
@@ -193,6 +203,9 @@ sense.
 
 ### Security
 
+- **contracts**: a used proof could be altered into another valid proof and
+  accepted again. `contracts/verifier` now records what was proven instead of a
+  hash of the proof, and a proof no longer works for another caller or expiry.
 - Two-step admin transfer requires the *new* admin's own signature to
   accept, so a compromised or malicious current admin can't unilaterally
   hand control to an address that hasn't consented (#220).

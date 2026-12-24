@@ -11,6 +11,7 @@ import test from "node:test";
 
 import { Keypair, rpc, xdr } from "@stellar/stellar-sdk";
 
+import { callerInput } from "../src/boundProof";
 import { verifyBatchOnChain } from "../src/verify";
 import { SorobanZkError, SorobanZkErrorCode, TESTNET, VerifyBatchOptions } from "../src/types";
 import {
@@ -65,12 +66,18 @@ function buildTransactionResultXdr(feeCharged = "100"): string {
   return tr.toXDR("base64");
 }
 
+/** Commitment, caller and expiry, as bound_preimage outputs them. */
+function boundSignals(expiryLedger: number): string[] {
+  const caller = callerInput(STUB_KEYPAIR.publicKey()).toString();
+  return [...VALID_PUBLIC_SIGNALS, caller, expiryLedger.toString()];
+}
+
 const DEFAULT_OPTS: VerifyBatchOptions = {
   network: TESTNET,
   keypair: STUB_KEYPAIR,
   items: [
-    { proof: VALID_SNARKJS_PROOF, publicSignals: VALID_PUBLIC_SIGNALS },
-    { proof: VALID_SNARKJS_PROOF, publicSignals: VALID_PUBLIC_SIGNALS, expiryLedger: 123456 }
+    { proof: VALID_SNARKJS_PROOF, publicSignals: boundSignals(1000) },
+    { proof: VALID_SNARKJS_PROOF, publicSignals: boundSignals(123456) }
   ]
 };
 

@@ -1,21 +1,8 @@
 # Contract Test Data
 
-This directory contains small reference inputs used by the verifier contract tests and Testnet invocation flow.
+- `proofs.rs`: the verifying key and proofs used by the verifier's tests, made from `circuits/bound_preimage`
+- `valid_public_inputs.json`: an older sample input, not used by the tests
 
-Current contents:
+Each proof only works for the caller and expiry ledger it was made for, so the tests use two fixed addresses, `CALLER_A` and `CALLER_B`.
 
-- `valid_public_inputs.json`: the public input vector for the reference Poseidon preimage proof
-
-The proof point fixtures themselves are currently embedded directly in [lib.rs](/home/amuda/sorobanzk/contracts/verifier/src/lib.rs) as fixed byte arrays so the verifier tests remain self-contained and deterministic.
-
-The active verifier contract is built for the reference statement:
-
-```text
-Poseidon(secret) == commitment
-```
-
-with one public input:
-
-- `commitment`
-
-If the circuit or setup artifacts change, the hardcoded verifier constants and embedded proof fixtures must be regenerated to match.
+`proofs.rs` is generated. If the circuit or its setup changes, rebuild it with [`scripts/gen-verifier-fixtures.cjs`](../../../scripts/gen-verifier-fixtures.cjs), which has the commands at the top.

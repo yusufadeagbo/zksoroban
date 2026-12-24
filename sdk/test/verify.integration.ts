@@ -1,17 +1,22 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import test from "node:test";
 
 import { Keypair, rpc } from "@stellar/stellar-sdk";
 
-import { formatProof } from "../src/proof";
+import { callerInput, formatBoundProof } from "../src/boundProof";
+import { poseidon } from "../src/poseidon";
 import { getContractConfig, verifyOnChain } from "../src/verify";
-import { SorobanZkError, SorobanZkErrorCode, TESTNET } from "../src/types";
 import {
-  TESTNET_RPC_URL,
-  VALID_PUBLIC_SIGNALS,
-  VALID_SNARKJS_PROOF,
-  tamperedProofAHex
-} from "./fixtures";
+  SnarkjsProof,
+  SorobanProofCalldata,
+  SorobanZkError,
+  SorobanZkErrorCode,
+  TESTNET
+} from "../src/types";
+import { TESTNET_RPC_URL } from "./fixtures";
 
 const secretKey = process.env.SOROBAN_SECRET_KEY;
 // contracts/verifier on main (5-arg verify_proof with caller + rate-limit +
@@ -21,137 +26,111 @@ const secretKey = process.env.SOROBAN_SECRET_KEY;
 // against.
 const verifierContractId = process.env.SOROBAN_VERIFIER_CONTRACT_ID;
 
-if (!secretKey || !verifierContractId) {
+// Built by circom, see circuits/bound_preimage/README.md.
+const circuitDir = path.resolve(__dirname, "../../circuits/bound_preimage");
+const wasmPath = path.join(circuitDir, "build/circuit_js/circuit.wasm");
+
+if (!secretKey || !verifierContractId || !fs.existsSync(wasmPath)) {
   test.skip(
-    "verifyOnChain integration tests require SOROBAN_SECRET_KEY and " +
-      "SOROBAN_VERIFIER_CONTRACT_ID (a Testnet deployment of the current, " +
-      "rate-limited contracts/verifier)"
+    "verifyOnChain integration tests require SOROBAN_SECRET_KEY, " +
+      "SOROBAN_VERIFIER_CONTRACT_ID (a Testnet deployment of the current " +
+      "contracts/verifier) and a compiled circuits/bound_preimage"
   );
 } else {
   const keypair = Keypair.fromSecret(secretKey);
   const server = new rpc.Server(TESTNET_RPC_URL);
   const network = { ...TESTNET, contractId: verifierContractId };
 
-  async function futureExpiryLedger(margin = 10_000): Promise<number> {
-    const { sequence } = await server.getLatestLedger();
-    return sequence + margin;
+  /** A proof of a new random secret for `keypair`, `ledgers` from now. */
+  async function prove(ledgers = 1000): Promise<SorobanProofCalldata> {
+    const { latestLedger } = await server.getHealth();
+    const secret = BigInt(`0x${randomBytes(31).toString("hex")}`);
+    const snarkjs = (await import("snarkjs")) as unknown as {
+      groth16: {
+        fullProve(
+          input: Record<string, string>,
+          wasm: string,
+          zkey: string
+        ): Promise<{ proof: SnarkjsProof; publicSignals: string[] }>;
+      };
+    };
+    const { proof, publicSignals } = await snarkjs.groth16.fullProve(
+      {
+        secret: secret.toString(),
+        commitment: poseidon([secret]).toString(),
+        caller: callerInput(keypair.publicKey()).toString(),
+        expiry_ledger: (latestLedger + ledgers).toString()
+      },
+      wasmPath,
+      path.join(circuitDir, "setup/circuit.zkey")
+    );
+    return formatBoundProof(proof, publicSignals, keypair.publicKey());
   }
 
-  test("verifyOnChain returns true for a valid, unexpired proof", async () => {
-    const calldata = formatProof(
-      VALID_SNARKJS_PROOF,
-      VALID_PUBLIC_SIGNALS,
-      await futureExpiryLedger()
-    );
-
-    const result = await verifyOnChain({
-      network,
-      keypair,
-      calldata
-    });
+  test("verifyOnChain accepts a proof once", async () => {
+    const calldata = await prove();
+    const result = await verifyOnChain({ network, keypair, calldata });
 
     assert.equal(result.verified, true);
     assert.match(result.txHash, /^[0-9a-f]{64}$/);
     assert.ok(result.ledger > 0);
     assert.match(result.fee, /^[1-9][0-9]*$/);
-  });
 
-  test("verifyOnChain returns false for a tampered proof", async () => {
-    const calldata = formatProof(
-      VALID_SNARKJS_PROOF,
-      VALID_PUBLIC_SIGNALS,
-      await futureExpiryLedger()
+    await assert.rejects(
+      verifyOnChain({ network, keypair, calldata }),
+      (error: unknown) =>
+        error instanceof SorobanZkError && error.code === SorobanZkErrorCode.ALREADY_USED
     );
-
-    const result = await verifyOnChain({
-      network,
-      keypair,
-      calldata: {
-        ...calldata,
-        proofA: Buffer.from(tamperedProofAHex(), "hex")
-      }
-    });
-
-    assert.equal(result.verified, false);
-    assert.match(result.txHash, /^[0-9a-f]{64}$/);
   });
 
-  test("verifyOnChain returns false for a single public input (missing expiry)", async () => {
-    const calldata = formatProof(VALID_SNARKJS_PROOF, VALID_PUBLIC_SIGNALS);
-    assert.equal(calldata.publicInputs.length, 1);
-
+  test("verifyOnChain returns false for a proof point from another proof", async () => {
+    const [calldata, other] = [await prove(), await prove()];
     const result = await verifyOnChain({
       network,
       keypair,
-      calldata
+      calldata: { ...calldata, proofA: other.proofA }
     });
-
     assert.equal(result.verified, false);
   });
 
-  test("verifyOnChain returns false for a wrong public input value", async () => {
-    const wrongSignal = (BigInt(VALID_PUBLIC_SIGNALS[0]) + 1n).toString();
-    const calldata = formatProof(VALID_SNARKJS_PROOF, [wrongSignal], await futureExpiryLedger());
+  test("verifyOnChain returns false when the expiry is missing or changed", async () => {
+    const calldata = await prove();
+    const [commitment, expiry] = calldata.publicInputs;
+    const later = Buffer.from(expiry);
+    later.writeUInt32BE(expiry.readUInt32BE(28) + 1, 28);
 
-    const result = await verifyOnChain({
-      network,
-      keypair,
-      calldata
-    });
-
-    assert.equal(result.verified, false);
+    for (const publicInputs of [[commitment], [commitment, later]]) {
+      const result = await verifyOnChain({
+        network,
+        keypair,
+        calldata: { ...calldata, publicInputs }
+      });
+      assert.equal(result.verified, false);
+    }
   });
 
   test("verifyOnChain throws PROOF_EXPIRED for a proof whose expiry has passed", async () => {
-    const { sequence } = await server.getLatestLedger();
-    const calldata = formatProof(
-      VALID_SNARKJS_PROOF,
-      VALID_PUBLIC_SIGNALS,
-      Math.max(sequence - 1000, 1)
-    );
-
+    const calldata = await prove(-1000);
     await assert.rejects(
-      verifyOnChain({
-        network,
-        keypair,
-        calldata
-      }),
+      verifyOnChain({ network, keypair, calldata }),
       (error: unknown) =>
         error instanceof SorobanZkError && error.code === SorobanZkErrorCode.PROOF_EXPIRED
     );
   });
 
   test("verifyOnChain throws RATE_LIMIT_EXCEEDED once the caller's window budget is used up", async () => {
-    // Assumes the test completes within a single rate-limit window — true
-    // for any window_size that isn't unusually small relative to a few
-    // sequential RPC round-trips (typically hundreds of ledgers or more).
+    // Assumes the test completes within a single rate-limit window. Every
+    // accepted call counts, including ones that return false.
     const config = await getContractConfig({ network });
-
-    for (let i = 0; i < config.rateLimitMax; i++) {
-      const calldata = formatProof(
-        VALID_SNARKJS_PROOF,
-        VALID_PUBLIC_SIGNALS,
-        await futureExpiryLedger()
-      );
-      await verifyOnChain({
-        network,
-        keypair,
-        calldata
-      });
-    }
-
-    const overBudgetCalldata = formatProof(
-      VALID_SNARKJS_PROOF,
-      VALID_PUBLIC_SIGNALS,
-      await futureExpiryLedger()
-    );
+    const calldata = await prove();
+    const wrongProof = { ...calldata, proofA: (await prove()).proofA };
 
     await assert.rejects(
-      verifyOnChain({
-        network,
-        keypair,
-        calldata: overBudgetCalldata
-      }),
+      async () => {
+        for (let i = 0; i <= config.rateLimitMax; i++) {
+          await verifyOnChain({ network, keypair, calldata: wrongProof });
+        }
+      },
       (error: unknown) =>
         error instanceof SorobanZkError && error.code === SorobanZkErrorCode.RATE_LIMIT_EXCEEDED
     );

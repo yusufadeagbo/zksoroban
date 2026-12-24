@@ -283,7 +283,7 @@ component main {public [commitment]} = PoseidonPreimage();
 These points are outside the circuit, but matter if you build on it:
 
 - **Easy secrets can be guessed.** `Poseidon(secret)` has no random salt, so if the secret is a PIN or a date, anyone can hash every option and compare. Use a large random secret.
-- **A proof doesn't say who made it.** Neither the submitter nor the expiry ledger is part of the circuit. If someone gets a copy of a proof before it is used, the proof itself doesn't stop them from submitting it. See [security-model.md](security-model.md).
+- **A proof doesn't say who made it.** Neither the submitter nor the expiry ledger is part of the circuit. If someone gets a copy of a proof before it is used, the proof itself doesn't stop them from submitting it. [`bound_preimage`](../circuits/bound_preimage/README.md) adds both. See [security-model.md](security-model.md).
 - **The same commitment can be written two ways.** `soroban-sdk` reduces public inputs into the field, so `commitment` and `commitment + modulus` are different bytes that mean the same value to the pairing check. An application that uses the raw bytes to recognise a commitment should require the reduced form. The SDK already refuses values above the modulus.
 - **The setup files are for Testnet only.** A sound circuit doesn't help if the setup behind it can't be trusted.
 

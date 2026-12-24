@@ -1,6 +1,6 @@
 {
   "description": "Storage entries contracts/verifier holds after the standard usage sequence in src/tests.rs (construction, 5 verifications, 2 admin calls). Update via `make update-verifier-storage-baseline` -- see docs/architecture.md.",
-  "instance": 9,
+  "instance": 10,
   "persistent": 5,
   "temporary": 1
 }

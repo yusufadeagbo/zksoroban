@@ -39,3 +39,7 @@ soroban-zk.md
 BUILD_LOG.md
 .stryker-tmp/
 sdk/reports/
+circuits/bound_preimage/build/
+circuits/bound_preimage/setup/*.ptau
+circuits/bound_preimage/setup/*_0000.zkey
+circuits/bound_preimage/setup/*_final.zkey

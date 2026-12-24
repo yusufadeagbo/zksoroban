@@ -33,7 +33,11 @@ What `zksoroban` actually provides, end to end:
   specific invocation.
 - **Expiry enforcement.** A proof whose `expiry_ledger` public input has
   already passed is rejected with `Error::ProofExpired`, not silently
-  accepted, once past its intended validity window.
+  accepted, once past its intended validity window. The expiry is part of
+  what is proven, so nobody can extend it.
+- **A proof only works for its owner.** `contracts/verifier` proofs name the
+  account that will submit them. A copied proof returns `false` for anyone
+  else. `contracts/registry` has no such check.
 - **SDK-side input validation.** `sdk/src/validate.ts` rejects malformed
   proof coordinates, out-of-field-range values, and malformed public
   inputs *before* they reach the network — see `validateProofInput` and
@@ -133,7 +137,7 @@ What `zksoroban` actually provides, end to end:
 | Threat | Attacker Capability | Impact | Mitigation / Accepted Risk |
 |---|---|---|---|
 | Forged proof for a false statement | Controls the trusted setup's toxic waste (only realistic if they generated it, or the ceremony was compromised) | Complete break — contract accepts a proof for a statement that isn't true | **Accepted risk on testnet** (setup is explicitly not production-grade); **mitigation for production** is a real multi-party ceremony with provable toxic-waste destruction |
-| Proof replay | None beyond ability to resubmit previously-seen, still-valid transaction data | As of [#11](https://github.com/yusufadeagbo/zksoroban/issues/11), submitting the exact same proof bytes a second time fails with `Error::AlreadyUsed` — no impact. A fresh, independently re-randomized proof of the *same underlying secret* still verifies again, since Groth16 proving is randomized and the nullifier is derived from the proof, not the secret | **Mitigated for exact-calldata replay** — see Known Limitations for what's still an application-level responsibility |
+| Proof replay | Can see submitted proofs, which are public | None on `contracts/verifier`: each statement is accepted once, altered copies are rejected, and a proof only works for the account it was made for. The secret's owner can still make a new proof with another expiry. `contracts/registry` keeps no record, so anyone can check the same proof there again | **Mitigated** in `contracts/verifier`. One-time use of a secret is up to the application |
 | Rate-limit storage growth (DoS via cost inflation) | Any address that can submit transactions (no special privilege) | Each new `(caller, window)` pair permanently occupies instance storage, which is loaded on every future invocation — this makes every future call incrementally more expensive over time, for everyone | **Tracked, unresolved** — filed as [zksoroban#178](https://github.com/yusufadeagbo/zksoroban/issues/178); the fix is moving this storage to Soroban's `temporary()` storage class |
 | Admin key compromise | Controls the private key configured as `admin` at contract construction | Can disable or misconfigure rate limiting; can also call `propose_vk_update` to queue an arbitrary verifying key, which `execute_vk_update` will apply after `vk_update_delay` ledgers — a full soundness break, not just availability, once it lands. Cannot read any private witness, and (as of [#46](https://github.com/yusufadeagbo/zksoroban/issues/46)) cannot make the change take effect immediately. | **Accepted risk inherent to having an admin role at all**, now a materially bigger one than before this existed, though the delay gives a real reaction window — standard key-management practices (cold storage, multi-sig) still apply; not something this contract's code can mitigate beyond the timelock it already provides |
 | Malformed/adversarial proof bytes | Any address that can submit transactions | Attempting to trigger a panic or unexpected contract behavior with malformed byte lengths | **Mitigated** — `read_g1`/`read_g2` panic cleanly on wrong lengths, and Soroban's atomic transaction semantics roll back *all* state changes (including any rate-limit counter increment) on panic, so malformed submissions cannot even be used to grief the rate limit |
@@ -180,10 +184,8 @@ If you are building on top of `zksoroban`:
    verify or attest to.
 2. **Add your own commitment-level replay protection if your application
    needs true single-use-secret semantics** (voting, one-time claims,
-   airdrops). The contract's own nullifier ([#11](https://github.com/yusufadeagbo/zksoroban/issues/11))
-   stops the exact same proof from being resubmitted, but a fresh,
-   re-randomized proof of the same secret still verifies — don't assume
-   it enforces "this secret, once, ever" for you.
+   airdrops). `contracts/verifier` stops a proof from being reused or
+   copied, but the secret's owner can make a new one with another expiry.
 3. **Treat the admin key as a full cryptographic trust anchor, not just
    a privileged operational key.** Since it can call `propose_vk_update`,
    compromising it means an attacker can eventually make the contract

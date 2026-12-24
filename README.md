@@ -65,12 +65,12 @@ Expected result:
 
 ## What This Repo Contains
 
-- `contracts/verifier/`: a Soroban verifier contract for a Groth16 proof over BN254, gated by caller auth, per-caller rate limiting, and proof expiry.
+- `contracts/verifier/`: a Soroban verifier contract for a Groth16 proof over BN254, gated by caller auth, per-caller rate limiting, and proof expiry. Each proof works once, for one caller.
 - `contracts/registry/`: a multi-circuit verifying-key registry, deployed to Testnet — see [docs/architecture.md](docs/architecture.md#verifying-key-registry).
 - `contracts/verifier-interface/`: the published `VerifierClient` cross-contract interface for `contracts/verifier` — see [docs/architecture.md](docs/architecture.md#cross-contract-interface).
 - `contracts/examples/proof-gate/`: a minimal example contract calling `contracts/verifier` cross-contract via `VerifierClient`.
 - `sdk/`: a TypeScript SDK for Poseidon hashing, snarkjs proof formatting, and on-chain verification — with opt-in retry-with-backoff for transient RPC failures (see [docs/architecture.md](docs/architecture.md#retry--exponential-backoff)). See [sdk/README.md](sdk/README.md) for testing, including the snapshot tests that catch proof-encoding regressions.
-- `circuits/`: the reference Poseidon preimage circuit (wired to both contracts above) plus three additional circuits — `merkle_inclusion`, `range_proof`, `threshold_2of3` — registered with `contracts/registry` and tested there, but not yet on the live Testnet deployment (see docs/multi-circuit.md).
+- `circuits/`: the reference Poseidon preimage circuit (used by the registry), `bound_preimage` (used by `contracts/verifier`), plus three additional circuits — `merkle_inclusion`, `range_proof`, `threshold_2of3` — registered with `contracts/registry` and tested there, but not yet on the live Testnet deployment (see docs/multi-circuit.md).
 - `demo/`: an end-to-end script that generates a fresh secret, proves knowledge of its Poseidon commitment, and verifies it on Stellar Testnet.
 - `docs/`: architecture notes, ZK primer, proof format specification, security audit checklist, and Poseidon parameter notes.
 
@@ -104,7 +104,7 @@ bool result on-chain
 
 ## Reference Flow
 
-The reference circuit exposes one public input, `commitment`, and one private input, `secret`. The prover shows that `Poseidon(secret) == commitment` without revealing `secret`. The contract keeps state to a minimum — an admin address and per-caller rate-limit counters, nothing proof- or nullifier-related — and returns a boolean, which keeps the MVP easy to audit and inexpensive to call. See [docs/security.md](docs/security.md) for exactly what this contract does and does not guarantee.
+The reference circuit exposes one public input, `commitment`, and one private input, `secret`. The prover shows that `Poseidon(secret) == commitment` without revealing `secret`. `contracts/verifier` uses a second circuit, `bound_preimage`, which also ties the proof to one account and one expiry ledger, and it accepts each proof once. See [docs/security.md](docs/security.md) for exactly what this contract does and does not guarantee.
 
 ## Repository Status
 
@@ -116,7 +116,7 @@ The reference circuit exposes one public input, `commitment`, and one private in
 
 Known gaps, tracked as open issues rather than left implicit:
 
-- No replay protection — the same valid proof can be verified more than once (#11).
+- `contracts/registry` has no replay protection: the same valid proof can be verified there more than once. `contracts/verifier` accepts each proof once, but the version with that protection isn't on Testnet yet.
 - `merkle_inclusion`, `range_proof`, and `threshold_2of3` circuits are registered with `contracts/registry` in a local test environment, but not yet on the live Testnet deployment — that needs the registry's admin key (#183).
 
 ## Testnet Proof
@@ -149,7 +149,7 @@ is missing.
 
 - The setup artifacts in `circuits/poseidon_preimage/setup/` are testnet-only and non-production. For a production deployment, run your own ceremony: [docs/trusted-setup.md](docs/trusted-setup.md).
 - `contracts/verifier` still hardcodes one circuit's verifying key; `contracts/registry` supports multiple, and is deployed, but only `poseidon_preimage` is registered under it so far.
-- This contract provides no replay protection — see [docs/security.md](docs/security.md) for what it does and does not guarantee.
+- See [docs/security.md](docs/security.md) for what `contracts/verifier` does and does not guarantee.
 
 Building an application on top of `zksoroban`? Read
 [docs/security-model.md](docs/security-model.md) first — it covers the
