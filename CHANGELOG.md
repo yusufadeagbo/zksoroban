@@ -187,6 +187,9 @@ sense.
 
 ### Fixed
 
+- **contracts**: `contracts/verifier` kept a counter for every proof in instance
+  storage, which has a size limit, so it would have stopped accepting proofs
+  after roughly 700. The counters are now separate persistent entries.
 - **sdk**: `verifyOnChain` and `estimateVerifyFee` with a `bundle` never sent
   the expiry, so `contracts/verifier` always returned `false`.
 - **sdk**: runtime validation now accepts hex-encoded public signals,
